@@ -1,0 +1,18 @@
+# Dependencies
+client/node_modules/
+
+# Build output
+client/dist/
+client/*.tsbuildinfo
+
+# Runtime anonymous-account data — never commit user data
+server/data/
+
+# Compiled binaries
+/traveled
+server/traveled
+server/kri-server
+
+# Editor / OS cruft
+.DS_Store
+*.swp

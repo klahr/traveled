@@ -1,0 +1,64 @@
+import type { Trip } from "../types";
+import { aggregateByCountry } from "../lib/kri";
+
+// Horizontal bar chart ranking destinations by their contribution to the KRI.
+// Trips are pooled per country (so revisits and split trips read as one
+// destination) and sorted highest-impact first. Widths scale to the top
+// destination; the percentage is that destination's share of the whole KRI.
+export default function ImpactChart({ trips }: { trips: Trip[] }) {
+  if (trips.length === 0) return null;
+
+  const dests = aggregateByCountry(trips).sort((a, b) => b.score - a.score);
+  const max = dests[0].score || 1;
+  const total = dests.reduce((s, d) => s + d.score, 0) || 1;
+
+  return (
+    <div className="space-y-3">
+      {dests.map((d, i) => {
+        const pct = Math.max(3, (d.score / max) * 100);
+        const isTop = i === 0;
+        return (
+          <div key={d.code} className="group">
+            <div className="mb-1 flex items-baseline justify-between gap-3 text-sm">
+              <span className="flex items-center gap-2 truncate">
+                <span className="mono text-xs text-[var(--text-dim)]">
+                  {(i + 1).toString().padStart(2, "0")}
+                </span>
+                <span className="truncate text-[var(--text)]">{d.country}</span>
+                <span className="mono text-[10px] text-[var(--text-dim)]">{d.totalDays}d</span>
+                {d.trips > 1 && (
+                  <span className="mono text-[10px] text-[var(--text-dim)]">
+                    · {d.trips} trips
+                  </span>
+                )}
+                {d.multiRegion && (
+                  <span className="mono text-[10px] text-[var(--color-brass)]">×1.3</span>
+                )}
+              </span>
+              <span className="flex shrink-0 items-baseline gap-2">
+                <span className="mono text-xs text-[var(--text-dim)]">
+                  {Math.round((d.score / total) * 100)}%
+                </span>
+                <span className="mono font-bold" style={{ color: isTop ? "var(--color-brass-soft)" : "var(--text)" }}>
+                  {d.score.toFixed(1)}
+                </span>
+              </span>
+            </div>
+            <div className="h-3 w-full overflow-hidden rounded-full" style={{ background: "var(--surface-2)" }}>
+              <div
+                className="h-full rounded-full"
+                style={{
+                  width: `${pct}%`,
+                  background: isTop
+                    ? "linear-gradient(90deg, var(--color-teal), var(--color-brass))"
+                    : "linear-gradient(90deg, color-mix(in oklab, var(--color-teal) 60%, transparent), color-mix(in oklab, var(--color-brass) 55%, transparent))",
+                  transition: "width 0.7s cubic-bezier(0.22,1,0.36,1)",
+                }}
+              />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

@@ -1,0 +1,112 @@
+import { useState } from "react";
+import type { Trip } from "../types";
+import { tripScore } from "../lib/kri";
+import { CDReadout } from "./SearchableSelect";
+import ConfirmDialog from "./ConfirmDialog";
+
+interface Props {
+  trips: Trip[];
+  onDelete: (id: string) => void;
+}
+
+export default function TripsTable({ trips, onDelete }: Props) {
+  const [pending, setPending] = useState<Trip | null>(null);
+  // The KRI+ column shows each trip's standalone score (its own days only), so
+  // trips are directly comparable regardless of siblings. These do not sum to
+  // the total KRI — days are pooled before the concave log for the real score,
+  // and the pooled-by-country view lives in the Trip impact chart.
+  if (trips.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center rounded-xl border border-dashed py-14 text-center">
+        <span className="mb-3 text-3xl">🧭</span>
+        <p className="heading text-[var(--heading)]">Your logbook is empty</p>
+        <p className="mt-1 max-w-xs text-sm text-[var(--text-dim)]">
+          Add a destination on the left to start charting how far you've
+          ventured from home across the world's cultural map.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-sm">
+        <thead>
+          <tr className="eyebrow text-left">
+            <th className="pb-3 pr-3 font-normal">Destination</th>
+            <th className="pb-3 px-3 text-right font-normal">Days</th>
+            <th className="pb-3 px-3 text-right font-normal">CD</th>
+            <th className="pb-3 px-3 text-center font-normal">Region</th>
+            <th className="pb-3 px-3 text-right font-normal">KRI +</th>
+            <th className="pb-3 pl-3" />
+          </tr>
+        </thead>
+        <tbody>
+          {trips.map((t) => (
+            <tr key={t.id} className="border-t transition-colors hover:bg-[var(--surface-2)]/50">
+              <td className="py-3 pr-3">
+                <span className="mono mr-2 text-xs text-[var(--text-dim)]">{t.code}</span>
+                <span className="text-[var(--heading)]">{t.country}</span>
+              </td>
+              <td className="mono px-3 py-3 text-right text-[var(--text)]">{t.days}</td>
+              <td className="px-3 py-3 text-right">
+                <CDReadout cd={t.cd} />
+              </td>
+              <td className="px-3 py-3 text-center">
+                {t.multiRegion ? (
+                  <span className="mono rounded-md px-2 py-0.5 text-xs" style={{ background: "color-mix(in oklab, var(--color-brass) 20%, transparent)", color: "var(--color-brass-soft)" }}>
+                    ×1.3
+                  </span>
+                ) : (
+                  <span className="mono text-xs text-[var(--text-dim)]">—</span>
+                )}
+              </td>
+              <td className="mono px-3 py-3 text-right font-bold text-[var(--heading)]">
+                {tripScore(t).toFixed(1)}
+              </td>
+              <td className="py-3 pl-3 text-right">
+                <button
+                  onClick={() => setPending(t)}
+                  aria-label={`Delete ${t.country} trip`}
+                  className="rounded-lg p-1.5 text-[var(--text-dim)] transition-colors hover:bg-[var(--color-coral)]/15 hover:text-[var(--color-coral)]"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                    <path d="M4 7h16M10 11v6M14 11v6M5 7l1 13a1 1 0 001 1h10a1 1 0 001-1l1-13M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-3 text-xs text-[var(--text-dim)]">
+        KRI+ is each trip&rsquo;s standalone score. Revisits are pooled per country
+        in Trip impact, so those totals come out lower than these rows added up.
+      </p>
+
+      <ConfirmDialog
+        open={pending !== null}
+        title="Delete this trip?"
+        message={
+          pending ? (
+            <>
+              Remove your{" "}
+              <strong className="text-[var(--text)]">
+                {pending.days}-day
+              </strong>{" "}
+              trip to{" "}
+              <strong className="text-[var(--text)]">{pending.country}</strong>{" "}
+              from the log? This can&rsquo;t be undone.
+            </>
+          ) : null
+        }
+        confirmLabel="Delete trip"
+        onConfirm={() => {
+          if (pending) onDelete(pending.id);
+          setPending(null);
+        }}
+        onCancel={() => setPending(null)}
+      />
+    </div>
+  );
+}

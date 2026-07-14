@@ -1,0 +1,36 @@
+import type { Trip } from "../types";
+import { tripStats } from "../lib/kri";
+
+function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div className="rounded-xl border p-4" style={{ background: "var(--surface-2)" }}>
+      <div className="eyebrow mb-2">{label}</div>
+      <div className="mono text-2xl font-bold text-[var(--heading)]">{value}</div>
+      {sub && <div className="mt-1 truncate text-xs text-[var(--text-dim)]">{sub}</div>}
+    </div>
+  );
+}
+
+export default function StatsPanel({ trips }: { trips: Trip[] }) {
+  const { totalDays, avgCD, furthest } = tripStats(trips);
+
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <Stat
+        label="Days traveled"
+        value={totalDays.toString()}
+        sub={`${trips.length} ${trips.length === 1 ? "trip" : "trips"} logged`}
+      />
+      <Stat
+        label="Avg. cultural distance"
+        value={avgCD.toFixed(1)}
+        sub="across all trips"
+      />
+      <Stat
+        label="Furthest cultural reach"
+        value={furthest ? Math.round(furthest.cd).toString() : "—"}
+        sub={furthest ? `${furthest.country} · CD` : "no trips yet"}
+      />
+    </div>
+  );
+}
