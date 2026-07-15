@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { fetchCountries } from "../api";
-import { loadShared } from "../lib/account";
+import { compareUrl, extractShareToken, loadShared } from "../lib/account";
 import { totalKRI } from "../lib/kri";
 import type { Trip } from "../types";
 import ScoreArc from "./ScoreArc";
@@ -21,6 +21,7 @@ export default function SharedView({ token }: { token: string }) {
   const [homeName, setHomeName] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [otherLink, setOtherLink] = useState("");
   const theme = (localStorage.getItem(THEME_KEY) as "dark" | "light") ?? "dark";
 
   useEffect(() => {
@@ -106,6 +107,40 @@ export default function SharedView({ token }: { token: string }) {
           Chart your own →
         </a>
       </header>
+
+      {/* Compare entry */}
+      <section className="panel rise mb-6 flex flex-wrap items-center gap-3 p-4">
+        <a
+          href={compareUrl([token])}
+          className="rounded-xl border px-3 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--color-brass)]"
+        >
+          Compare with my log →
+        </a>
+        <span className="text-xs text-[var(--text-dim)]">or</span>
+        <form
+          className="flex flex-1 flex-wrap items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const other = extractShareToken(otherLink);
+            if (other) location.assign(compareUrl([token, other]));
+          }}
+        >
+          <input
+            value={otherLink}
+            onChange={(e) => setOtherLink(e.target.value)}
+            placeholder="paste another share link…"
+            className="mono min-w-[180px] flex-1 rounded-xl border bg-transparent px-3 py-2 text-xs text-[var(--heading)] outline-none focus:border-[var(--color-brass)]"
+            style={{ background: "var(--surface-2)" }}
+          />
+          <button
+            type="submit"
+            disabled={!otherLink.trim()}
+            className="rounded-xl border px-3 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--color-brass)] disabled:opacity-50"
+          >
+            Compare two links
+          </button>
+        </form>
+      </section>
 
       <section className="panel rise mb-6 overflow-hidden p-6">
         <div className="mb-2 flex items-center justify-between">

@@ -109,6 +109,20 @@ export function shareUrl(token: string): string {
   return `${location.origin}${location.pathname}?share=${token}`;
 }
 
+export function compareUrl(tokens: string[]): string {
+  return `${location.origin}${location.pathname}?compare=${tokens.join(",")}`;
+}
+
+// Accepts either a full share URL (extracts its ?share token) or a raw token.
+export function extractShareToken(input: string): string {
+  const s = input.trim();
+  try {
+    return new URL(s).searchParams.get("share")?.trim() ?? "";
+  } catch {
+    return s;
+  }
+}
+
 export async function createShare(code: string): Promise<string> {
   const res = await fetch(`${BASE}/api/share`, {
     method: "POST",

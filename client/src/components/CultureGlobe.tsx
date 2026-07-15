@@ -8,7 +8,15 @@ interface Props {
   home: string;
   homeName: string;
   theme: "dark" | "light";
+  // When set, countries are colored by membership (both / only-A / only-B)
+  // instead of by cultural distance — used by the compare view.
+  compare?: { aCodes: string[]; bCodes: string[]; labelA: string; labelB: string };
 }
+
+// Membership colors for compare mode.
+const BOTH_COLOR = "rgba(200, 162, 75, 0.95)"; // brass
+const ONLY_A_COLOR = "rgba(79, 176, 165, 0.9)"; // teal
+const ONLY_B_COLOR = "rgba(226, 102, 79, 0.9)"; // coral
 
 interface Feat {
   properties: { iso: string };
@@ -81,7 +89,7 @@ function geoCenter(geometry: { coordinates?: unknown }): { lat: number; lng: num
   return found ? { lng: (minX + maxX) / 2, lat: (minY + maxY) / 2 } : null;
 }
 
-export default function CultureGlobe({ trips, home, homeName, theme }: Props) {
+export default function CultureGlobe({ trips, home, homeName, theme, compare }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const globeRef = useRef<GlobeInstance | null>(null);
 
@@ -141,6 +149,41 @@ export default function CultureGlobe({ trips, home, homeName, theme }: Props) {
 
     const isoOf = (f: object) => (f as Feat).properties.iso;
 
+    // Compare mode: color by set membership (both / only-A / only-B).
+    if (compare) {
+      const aSet = new Set(compare.aCodes);
+      const bSet = new Set(compare.bCodes);
+      const membership = (iso: string): "both" | "a" | "b" | null => {
+        const a = aSet.has(iso);
+        const b = bSet.has(iso);
+        if (a && b) return "both";
+        if (a) return "a";
+        if (b) return "b";
+        return null;
+      };
+      const memColor = (m: "both" | "a" | "b" | null): string | null =>
+        m === "both" ? BOTH_COLOR : m === "a" ? ONLY_A_COLOR : m === "b" ? ONLY_B_COLOR : null;
+
+      world
+        .polygonCapColor((f: object) => memColor(membership(isoOf(f))) ?? pal.unvisitedCap)
+        .polygonStrokeColor((f: object) => memColor(membership(isoOf(f))) ?? pal.unvisitedStroke)
+        .polygonAltitude((f: object) => (membership(isoOf(f)) ? 0.06 : 0.008))
+        .polygonLabel((f: object) => {
+          const iso = isoOf(f);
+          const m = membership(iso);
+          if (!m) return "";
+          const { bg, fg, line } = pal.label;
+          const who =
+            m === "both"
+              ? `both`
+              : m === "a"
+                ? `only ${compare.labelA}`
+                : `only ${compare.labelB}`;
+          return `<div style="font-family:ui-sans-serif,system-ui;font-size:12px;padding:6px 9px;border-radius:8px;background:${bg};color:${fg};border:1px solid ${line};box-shadow:0 6px 20px -8px rgba(0,0,0,.6)"><strong>${iso}</strong> · ${who}</div>`;
+        });
+      return;
+    }
+
     world
       .polygonCapColor((f: object) => {
         const iso = isoOf(f);
@@ -171,7 +214,7 @@ export default function CultureGlobe({ trips, home, homeName, theme }: Props) {
           `<strong>${iso}</strong> · CD ${Math.round(v.cd)} · ${v.days}d · ${v.trips} trip${v.trips > 1 ? "s" : ""}`,
         );
       });
-  }, [trips, home, homeName, theme]);
+  }, [trips, home, homeName, theme, compare]);
 
   // Swing the camera to the home country when it changes.
   useEffect(() => {

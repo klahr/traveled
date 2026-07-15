@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { formatCode, shareUrl } from "../lib/account";
+import { compareUrl, extractShareToken, formatCode, shareUrl } from "../lib/account";
 import ConfirmDialog from "./ConfirmDialog";
 
 export type SyncStatus = "idle" | "saving" | "saved" | "error";
@@ -65,6 +65,7 @@ export default function AccountPanel({
   const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [confirmForget, setConfirmForget] = useState(false);
+  const [compareLink, setCompareLink] = useState("");
   const prevCode = useRef<string | null>(code);
 
   // Reveal the code automatically the first time an account appears (i.e. just
@@ -183,6 +184,33 @@ export default function AccountPanel({
           <p className="mt-2 text-xs text-[var(--text-dim)]">
             Anyone with the link can view your travel log (read-only). They
             can&rsquo;t edit it or see your recovery code.
+          </p>
+        </div>
+
+        {/* ── Compare with a friend ── */}
+        <div className="border-t pt-3">
+          <div className="mb-2 text-sm text-[var(--heading)]">Compare with a friend</div>
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const other = extractShareToken(compareLink);
+              if (other) location.assign(compareUrl([other]));
+            }}
+          >
+            <input
+              value={compareLink}
+              onChange={(e) => setCompareLink(e.target.value)}
+              placeholder="paste their share link…"
+              className="mono min-w-[150px] flex-1 rounded-xl border bg-transparent px-3 py-2 text-xs text-[var(--heading)] outline-none focus:border-[var(--color-brass)]"
+              style={{ background: "var(--surface-2)" }}
+            />
+            <button type="submit" disabled={!compareLink.trim()} className={surfaceBtn + " disabled:opacity-50"}>
+              Compare
+            </button>
+          </form>
+          <p className="mt-2 text-xs text-[var(--text-dim)]">
+            See your log head-to-head with theirs.
           </p>
         </div>
 
