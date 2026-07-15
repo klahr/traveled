@@ -11,6 +11,7 @@ import ImpactChart from "./components/ImpactChart";
 import Formula from "./components/Formula";
 import AccountPanel, { type SyncStatus } from "./components/AccountPanel";
 import {
+  ApiError,
   createAccount,
   createShare,
   getLocalUpdatedAt,
@@ -133,7 +134,24 @@ export default function App() {
           setLocalUpdatedAt(updatedAt);
           setSyncStatus("saved");
         })
-        .catch(() => setSyncStatus("error"));
+        .catch(async (err) => {
+          // The account behind this code no longer exists (e.g. the server's
+          // data was reset). Re-provision transparently so local trips aren't
+          // stranded, then keep syncing under the new code.
+          if (err instanceof ApiError && err.status === 404) {
+            try {
+              const fresh = await createAccount();
+              setLocalUpdatedAt(await saveState(fresh, { home, trips }));
+              setShareToken(null); // old share pointed at the lost account
+              setCode(fresh);
+              setSyncStatus("saved");
+            } catch {
+              setSyncStatus("error");
+            }
+          } else {
+            setSyncStatus("error");
+          }
+        });
     }, 700);
     return () => clearTimeout(id);
   }, [code, home, trips, hydrated]);
@@ -163,8 +181,20 @@ export default function App() {
 
   const handleCreateShare = useCallback(async () => {
     if (!code) return;
-    setShareToken(await createShare(code));
-  }, [code]);
+    try {
+      setShareToken(await createShare(code));
+    } catch (err) {
+      // Account lost server-side: re-create it, push local trips, then share.
+      if (err instanceof ApiError && err.status === 404) {
+        const fresh = await createAccount();
+        setLocalUpdatedAt(await saveState(fresh, { home, trips }));
+        setCode(fresh);
+        setShareToken(await createShare(fresh));
+      } else {
+        throw err;
+      }
+    }
+  }, [code, home, trips]);
 
   const handleStopShare = useCallback(async () => {
     if (code && shareToken) await revokeShare(code, shareToken);

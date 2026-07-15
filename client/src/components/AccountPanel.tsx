@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { formatCode, shareUrl } from "../lib/account";
+import ConfirmDialog from "./ConfirmDialog";
 
 export type SyncStatus = "idle" | "saving" | "saved" | "error";
 
@@ -63,6 +64,7 @@ export default function AccountPanel({
   const [input, setInput] = useState("");
   const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const [confirmForget, setConfirmForget] = useState(false);
   const prevCode = useRef<string | null>(code);
 
   // Reveal the code automatically the first time an account appears (i.e. just
@@ -186,7 +188,7 @@ export default function AccountPanel({
 
         <button
           type="button"
-          onClick={onForget}
+          onClick={() => setConfirmForget(true)}
           className="text-xs text-[var(--text-dim)] underline-offset-2 hover:text-[var(--color-coral)] hover:underline"
         >
           Forget on this device
@@ -196,6 +198,24 @@ export default function AccountPanel({
           and remain saved under the code.
         </p>
         {error && <p className="text-sm text-[var(--color-coral)]">{error}</p>}
+
+        <ConfirmDialog
+          open={confirmForget}
+          title="Forget on this device?"
+          message={
+            <>
+              This removes the recovery code from this device. Your trips stay
+              here, and remain saved under the code — so make sure you&rsquo;ve
+              saved it if you want to sync again later.
+            </>
+          }
+          confirmLabel="Forget"
+          onConfirm={() => {
+            setConfirmForget(false);
+            onForget();
+          }}
+          onCancel={() => setConfirmForget(false)}
+        />
       </div>
     );
   }

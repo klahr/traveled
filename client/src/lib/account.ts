@@ -18,6 +18,17 @@ export interface RemoteState extends SavedState {
   updatedAt: number; // server-stamped modification time (unix ms)
 }
 
+// Carries the HTTP status so callers can react — notably a 404, which means the
+// account behind a stored code no longer exists on the server.
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 export function getStoredCode(): string | null {
   return localStorage.getItem(CODE_KEY);
 }
@@ -75,7 +86,7 @@ export async function saveState(code: string, state: SavedState): Promise<number
     headers: { Authorization: `Bearer ${code}`, "Content-Type": "application/json" },
     body: JSON.stringify(state),
   });
-  if (!res.ok) throw new Error(`Couldn't save progress (${res.status}).`);
+  if (!res.ok) throw new ApiError(res.status, `Couldn't save progress (${res.status}).`);
   const body = (await res.json()) as { updatedAt: number };
   return body.updatedAt;
 }
@@ -103,7 +114,7 @@ export async function createShare(code: string): Promise<string> {
     method: "POST",
     headers: { Authorization: `Bearer ${code}` },
   });
-  if (!res.ok) throw new Error(`Couldn't create a share link (${res.status}).`);
+  if (!res.ok) throw new ApiError(res.status, `Couldn't create a share link (${res.status}).`);
   const body = (await res.json()) as { token: string };
   return body.token;
 }
