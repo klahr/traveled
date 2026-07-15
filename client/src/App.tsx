@@ -12,12 +12,16 @@ import Formula from "./components/Formula";
 import AccountPanel, { type SyncStatus } from "./components/AccountPanel";
 import {
   createAccount,
+  createShare,
   getLocalUpdatedAt,
   getStoredCode,
+  getStoredShare,
   loadState,
+  revokeShare,
   saveState,
   setLocalUpdatedAt,
   setStoredCode,
+  setStoredShare,
 } from "./lib/account";
 
 // Lazy-loaded: pulls in three.js / globe.gl only when the globe mounts, keeping
@@ -57,6 +61,7 @@ export default function App() {
   // Anonymous progress sync: `code` is the recovery token (null = local only).
   const [code, setCode] = useState<string | null>(() => getStoredCode());
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("idle");
+  const [shareToken, setShareToken] = useState<string | null>(() => getStoredShare());
   // Until hydrated, we hold off auto-saving so the startup pull can't be
   // clobbered by an initial push of stale local state.
   const [hydrated, setHydrated] = useState(false);
@@ -75,10 +80,14 @@ export default function App() {
     localStorage.setItem(HOME_KEY, home);
   }, [home]);
 
-  // Persist the recovery code locally.
+  // Persist the recovery code and share token locally.
   useEffect(() => {
     setStoredCode(code);
   }, [code]);
+
+  useEffect(() => {
+    setStoredShare(shareToken);
+  }, [shareToken]);
 
   // On startup, if a code is stored, pull from the server first. Adopt the
   // server copy only if it's newer than what this device last synced; otherwise
@@ -141,14 +150,26 @@ export default function App() {
     setTrips(remote.trips);
     setHome(remote.home); // re-fetches + re-bases CDs onto the restored home
     setLocalUpdatedAt(remote.updatedAt);
+    setShareToken(null); // any local share belonged to the previous account
     setCode(inputCode);
   }, []);
 
   const handleForget = useCallback(() => {
     setCode(null);
     setLocalUpdatedAt(0);
+    setShareToken(null);
     setSyncStatus("idle");
   }, []);
+
+  const handleCreateShare = useCallback(async () => {
+    if (!code) return;
+    setShareToken(await createShare(code));
+  }, [code]);
+
+  const handleStopShare = useCallback(async () => {
+    if (code && shareToken) await revokeShare(code, shareToken);
+    setShareToken(null);
+  }, [code, shareToken]);
 
   // Fetch (and re-fetch) countries whenever the home country changes.
   // Existing trips are re-based onto the new home's cultural distances so the
@@ -314,9 +335,12 @@ export default function App() {
             <AccountPanel
               code={code}
               syncStatus={syncStatus}
+              shareToken={shareToken}
               onCreate={handleCreateAccount}
               onRestore={handleRestore}
               onForget={handleForget}
+              onCreateShare={handleCreateShare}
+              onStopShare={handleStopShare}
             />
           </section>
         </aside>

@@ -1,5 +1,8 @@
 # Dependencies
-client/node_modules/
+client/node_modules
+
+# Claude Code local settings & worktrees
+.claude/
 
 # Build output
 client/dist/

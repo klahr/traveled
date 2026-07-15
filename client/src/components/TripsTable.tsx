@@ -6,10 +6,11 @@ import ConfirmDialog from "./ConfirmDialog";
 
 interface Props {
   trips: Trip[];
-  onDelete: (id: string) => void;
+  onDelete?: (id: string) => void;
+  readOnly?: boolean;
 }
 
-export default function TripsTable({ trips, onDelete }: Props) {
+export default function TripsTable({ trips, onDelete, readOnly = false }: Props) {
   const [pending, setPending] = useState<Trip | null>(null);
   // The KRI+ column shows each trip's standalone score (its own days only), so
   // trips are directly comparable regardless of siblings. These do not sum to
@@ -19,10 +20,13 @@ export default function TripsTable({ trips, onDelete }: Props) {
     return (
       <div className="flex flex-col items-center justify-center rounded-xl border border-dashed py-14 text-center">
         <span className="mb-3 text-3xl">🧭</span>
-        <p className="heading text-[var(--heading)]">Your logbook is empty</p>
+        <p className="heading text-[var(--heading)]">
+          {readOnly ? "No trips logged yet" : "Your logbook is empty"}
+        </p>
         <p className="mt-1 max-w-xs text-sm text-[var(--text-dim)]">
-          Add a destination on the left to start charting how far you've
-          ventured from home across the world's cultural map.
+          {readOnly
+            ? "This traveler hasn't logged any trips yet."
+            : "Add a destination on the left to start charting how far you've ventured from home across the world's cultural map."}
         </p>
       </div>
     );
@@ -38,7 +42,7 @@ export default function TripsTable({ trips, onDelete }: Props) {
             <th className="pb-3 px-3 text-right font-normal">CD</th>
             <th className="pb-3 px-3 text-center font-normal">Region</th>
             <th className="pb-3 px-3 text-right font-normal">KRI +</th>
-            <th className="pb-3 pl-3" />
+            {!readOnly && <th className="pb-3 pl-3" />}
           </tr>
         </thead>
         <tbody>
@@ -64,17 +68,19 @@ export default function TripsTable({ trips, onDelete }: Props) {
               <td className="mono px-3 py-3 text-right font-bold text-[var(--heading)]">
                 {tripScore(t).toFixed(1)}
               </td>
-              <td className="py-3 pl-3 text-right">
-                <button
-                  onClick={() => setPending(t)}
-                  aria-label={`Delete ${t.country} trip`}
-                  className="rounded-lg p-1.5 text-[var(--text-dim)] transition-colors hover:bg-[var(--color-coral)]/15 hover:text-[var(--color-coral)]"
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-                    <path d="M4 7h16M10 11v6M14 11v6M5 7l1 13a1 1 0 001 1h10a1 1 0 001-1l1-13M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-                  </svg>
-                </button>
-              </td>
+              {!readOnly && (
+                <td className="py-3 pl-3 text-right">
+                  <button
+                    onClick={() => setPending(t)}
+                    aria-label={`Delete ${t.country} trip`}
+                    className="rounded-lg p-1.5 text-[var(--text-dim)] transition-colors hover:bg-[var(--color-coral)]/15 hover:text-[var(--color-coral)]"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                      <path d="M4 7h16M10 11v6M14 11v6M5 7l1 13a1 1 0 001 1h10a1 1 0 001-1l1-13M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </button>
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
@@ -84,29 +90,31 @@ export default function TripsTable({ trips, onDelete }: Props) {
         in Trip impact, so those totals come out lower than these rows added up.
       </p>
 
-      <ConfirmDialog
-        open={pending !== null}
-        title="Delete this trip?"
-        message={
-          pending ? (
-            <>
-              Remove your{" "}
-              <strong className="text-[var(--text)]">
-                {pending.days}-day
-              </strong>{" "}
-              trip to{" "}
-              <strong className="text-[var(--text)]">{pending.country}</strong>{" "}
-              from the log? This can&rsquo;t be undone.
-            </>
-          ) : null
-        }
-        confirmLabel="Delete trip"
-        onConfirm={() => {
-          if (pending) onDelete(pending.id);
-          setPending(null);
-        }}
-        onCancel={() => setPending(null)}
-      />
+      {!readOnly && (
+        <ConfirmDialog
+          open={pending !== null}
+          title="Delete this trip?"
+          message={
+            pending ? (
+              <>
+                Remove your{" "}
+                <strong className="text-[var(--text)]">
+                  {pending.days}-day
+                </strong>{" "}
+                trip to{" "}
+                <strong className="text-[var(--text)]">{pending.country}</strong>{" "}
+                from the log? This can&rsquo;t be undone.
+              </>
+            ) : null
+          }
+          confirmLabel="Delete trip"
+          onConfirm={() => {
+            if (pending) onDelete?.(pending.id);
+            setPending(null);
+          }}
+          onCancel={() => setPending(null)}
+        />
+      )}
     </div>
   );
 }

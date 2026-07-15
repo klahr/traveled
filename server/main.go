@@ -158,6 +158,8 @@ func main() {
 	mux.HandleFunc("/api/health", srv.handleHealth)
 	mux.HandleFunc("/api/account", srv.handleAccount)
 	mux.HandleFunc("/api/state", srv.handleState)
+	mux.HandleFunc("/api/share", srv.handleShare)
+	mux.HandleFunc("/api/shared/", srv.handleShared)
 
 	// Optionally serve the built frontend from the same origin. Point
 	// STATIC_DIR at the client's production build (e.g. ../client/dist) to
@@ -351,6 +353,85 @@ func (s *server) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleShare mints (POST) or revokes (DELETE ?token=) a read-only share link
+// for the account identified by the recovery code. The share token grants read
+// access only and never exposes the recovery code.
+func (s *server) handleShare(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeError(w, http.StatusServiceUnavailable, "account storage is not enabled")
+		return
+	}
+	code := bearerCode(r)
+	if code == "" {
+		writeError(w, http.StatusUnauthorized, "missing recovery code")
+		return
+	}
+
+	switch r.Method {
+	case http.MethodPost:
+		token, err := s.store.CreateShare(code)
+		if err == ErrNotFound {
+			writeError(w, http.StatusNotFound, "no account for that code")
+			return
+		}
+		if err != nil {
+			log.Printf("creating share: %v", err)
+			writeError(w, http.StatusInternalServerError, "could not create share link")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"token": token})
+
+	case http.MethodDelete:
+		token := strings.TrimSpace(r.URL.Query().Get("token"))
+		if token == "" {
+			writeError(w, http.StatusBadRequest, "missing token")
+			return
+		}
+		if err := s.store.RevokeShare(code, token); err == ErrNotFound {
+			writeError(w, http.StatusNotFound, "no such share for this account")
+			return
+		} else if err != nil {
+			log.Printf("revoking share: %v", err)
+			writeError(w, http.StatusInternalServerError, "could not revoke share")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "use POST or DELETE")
+	}
+}
+
+// handleShared serves the read-only state a share token points to. No
+// authentication: the token in the URL is the read capability.
+func (s *server) handleShared(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		writeError(w, http.StatusServiceUnavailable, "account storage is not enabled")
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "only GET is supported")
+		return
+	}
+	token := strings.TrimSpace(strings.TrimPrefix(r.URL.Path, "/api/shared/"))
+	if token == "" {
+		writeError(w, http.StatusBadRequest, "missing share token")
+		return
+	}
+	data, err := s.store.LoadShared(token)
+	if err == ErrNotFound {
+		writeError(w, http.StatusNotFound, "this shared link is invalid or was turned off")
+		return
+	}
+	if err != nil {
+		log.Printf("loading shared: %v", err)
+		writeError(w, http.StatusInternalServerError, "could not load shared progress")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Write(data)
+}
+
 // dirHasIndex reports whether dir contains an index.html file.
 func dirHasIndex(dir string) bool {
 	info, err := os.Stat(dir + "/index.html")
@@ -378,7 +459,7 @@ func spaHandler(dir string) http.Handler {
 func withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

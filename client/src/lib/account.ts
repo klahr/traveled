@@ -6,6 +6,7 @@ import type { Trip } from "../types";
 
 const CODE_KEY = "kri.code";
 const UPDATED_AT_KEY = "kri.updatedAt";
+const SHARE_KEY = "kri.share";
 const BASE = import.meta.env.VITE_API_BASE ?? "";
 
 export interface SavedState {
@@ -77,4 +78,57 @@ export async function saveState(code: string, state: SavedState): Promise<number
   if (!res.ok) throw new Error(`Couldn't save progress (${res.status}).`);
   const body = (await res.json()) as { updatedAt: number };
   return body.updatedAt;
+}
+
+// ── Public read-only sharing ────────────────────────────────────────────
+// A share token is a separate, read-only capability minted from the account.
+// It's unrelated to the recovery code, so a public link can never grant write
+// access or reveal the recovery code.
+
+export function getStoredShare(): string | null {
+  return localStorage.getItem(SHARE_KEY);
+}
+
+export function setStoredShare(token: string | null): void {
+  if (token) localStorage.setItem(SHARE_KEY, token);
+  else localStorage.removeItem(SHARE_KEY);
+}
+
+export function shareUrl(token: string): string {
+  return `${location.origin}${location.pathname}?share=${token}`;
+}
+
+export async function createShare(code: string): Promise<string> {
+  const res = await fetch(`${BASE}/api/share`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${code}` },
+  });
+  if (!res.ok) throw new Error(`Couldn't create a share link (${res.status}).`);
+  const body = (await res.json()) as { token: string };
+  return body.token;
+}
+
+export async function revokeShare(code: string, token: string): Promise<void> {
+  const res = await fetch(`${BASE}/api/share?token=${encodeURIComponent(token)}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${code}` },
+  });
+  // 404 means it's already gone — treat as success.
+  if (!res.ok && res.status !== 404) {
+    throw new Error(`Couldn't stop sharing (${res.status}).`);
+  }
+}
+
+// Loads a shared account's state read-only via its public token.
+export async function loadShared(token: string): Promise<RemoteState> {
+  const res = await fetch(`${BASE}/api/shared/${encodeURIComponent(token)}`);
+  if (res.status === 404) throw new Error("This shared link is invalid or was turned off.");
+  if (!res.ok) throw new Error(`Couldn't load shared progress (${res.status}).`);
+  const env = (await res.json()) as { updatedAt?: number; state?: Partial<SavedState> };
+  const state = env.state ?? {};
+  return {
+    updatedAt: env.updatedAt ?? 0,
+    home: state.home ?? "SE",
+    trips: Array.isArray(state.trips) ? state.trips : [],
+  };
 }

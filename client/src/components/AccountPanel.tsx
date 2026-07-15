@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { formatCode } from "../lib/account";
+import { formatCode, shareUrl } from "../lib/account";
 
 export type SyncStatus = "idle" | "saving" | "saved" | "error";
 
 interface Props {
   code: string | null;
   syncStatus: SyncStatus;
+  shareToken: string | null;
   onCreate: () => Promise<void>;
   onRestore: (code: string) => Promise<void>;
   onForget: () => void;
+  onCreateShare: () => Promise<void>;
+  onStopShare: () => Promise<void>;
 }
 
 const surfaceBtn =
@@ -44,13 +47,22 @@ async function copyToClipboard(text: string): Promise<boolean> {
   }
 }
 
-export default function AccountPanel({ code, syncStatus, onCreate, onRestore, onForget }: Props) {
+export default function AccountPanel({
+  code,
+  syncStatus,
+  shareToken,
+  onCreate,
+  onRestore,
+  onForget,
+  onCreateShare,
+  onStopShare,
+}: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [entering, setEntering] = useState(false);
   const [input, setInput] = useState("");
   const [revealed, setRevealed] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
   const prevCode = useRef<string | null>(code);
 
   // Reveal the code automatically the first time an account appears (i.e. just
@@ -72,15 +84,14 @@ export default function AccountPanel({ code, syncStatus, onCreate, onRestore, on
     }
   }
 
-  async function copy() {
-    if (!code) return;
-    const ok = await copyToClipboard(formatCode(code));
+  async function copy(text: string, key: string) {
+    const ok = await copyToClipboard(text);
     if (ok) {
-      setCopied(true);
+      setCopied(key);
       setError(null);
-      setTimeout(() => setCopied(false), 1500);
+      setTimeout(() => setCopied(null), 1500);
     } else {
-      setError("Couldn't copy automatically — long-press the code to select and copy it.");
+      setError("Couldn't copy automatically — long-press to select and copy it.");
     }
   }
 
@@ -117,8 +128,8 @@ export default function AccountPanel({ code, syncStatus, onCreate, onRestore, on
               {formatCode(code)}
             </div>
             <div className="mt-2 flex gap-2">
-              <button type="button" onClick={copy} className={surfaceBtn}>
-                {copied ? "Copied ✓" : "Copy"}
+              <button type="button" onClick={() => copy(formatCode(code), "code")} className={surfaceBtn}>
+                {copied === "code" ? "Copied ✓" : "Copy"}
               </button>
               <button type="button" onClick={() => setRevealed(false)} className={surfaceBtn}>
                 Hide
@@ -130,6 +141,48 @@ export default function AccountPanel({ code, syncStatus, onCreate, onRestore, on
             Show recovery code
           </button>
         )}
+
+        {/* ── Public share link ── */}
+        <div className="border-t pt-3">
+          <div className="mb-2 text-sm text-[var(--heading)]">Share a public link</div>
+          {shareToken ? (
+            <div className="rounded-xl border p-3" style={{ background: "var(--surface-2)" }}>
+              <div className="mono select-all break-all text-xs text-[var(--heading)]">
+                {shareUrl(shareToken)}
+              </div>
+              <div className="mt-2 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => copy(shareUrl(shareToken), "link")}
+                  className={surfaceBtn}
+                >
+                  {copied === "link" ? "Copied ✓" : "Copy link"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => run(onStopShare)}
+                  className={surfaceBtn}
+                >
+                  Stop sharing
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => run(onCreateShare)}
+              className={surfaceBtn}
+            >
+              Create public link
+            </button>
+          )}
+          <p className="mt-2 text-xs text-[var(--text-dim)]">
+            Anyone with the link can view your travel log (read-only). They
+            can&rsquo;t edit it or see your recovery code.
+          </p>
+        </div>
 
         <button
           type="button"
