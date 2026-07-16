@@ -1,0 +1,26 @@
+[Unit]
+Description=Traveled (Kultur-Rese-Index) web app
+Documentation=https://git.sr.ht/~klahr/traveled
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/traveled/server
+ExecStart=/root/traveled/server/traveled
+Environment=PORT=9137
+Environment=DATA_DIR=/root/traveled/server/data
+Environment=STATIC_DIR=/root/traveled/client/dist
+Restart=on-failure
+RestartSec=2
+
+# --- Hardening (relax if it interferes with your setup) ---
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+# DATA_DIR must stay writable:
+ReadWritePaths=/root/traveled/server/data
+
+[Install]
+WantedBy=multi-user.target
