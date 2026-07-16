@@ -7,10 +7,12 @@ import ConfirmDialog from "./ConfirmDialog";
 interface Props {
   trips: Trip[];
   onDelete?: (id: string) => void;
+  onEdit?: (id: string) => void;
+  editingId?: string | null;
   readOnly?: boolean;
 }
 
-export default function TripsTable({ trips, onDelete, readOnly = false }: Props) {
+export default function TripsTable({ trips, onDelete, onEdit, editingId, readOnly = false }: Props) {
   const [pending, setPending] = useState<Trip | null>(null);
   // The KRI+ column shows each trip's standalone score (its own days only), so
   // trips are directly comparable regardless of siblings. These do not sum to
@@ -47,7 +49,11 @@ export default function TripsTable({ trips, onDelete, readOnly = false }: Props)
         </thead>
         <tbody>
           {trips.map((t) => (
-            <tr key={t.id} className="border-t transition-colors hover:bg-[var(--surface-2)]/50">
+            <tr
+              key={t.id}
+              className="border-t transition-colors hover:bg-[var(--surface-2)]/50"
+              style={editingId === t.id ? { background: "color-mix(in oklab, var(--color-brass) 10%, transparent)" } : undefined}
+            >
               <td className="py-3 pr-3">
                 <span className="mono mr-2 text-xs text-[var(--text-dim)]">{t.code}</span>
                 <span className="text-[var(--heading)]">{t.country}</span>
@@ -70,15 +76,26 @@ export default function TripsTable({ trips, onDelete, readOnly = false }: Props)
               </td>
               {!readOnly && (
                 <td className="py-3 pl-3 text-right">
-                  <button
-                    onClick={() => setPending(t)}
-                    aria-label={`Delete ${t.country} trip`}
-                    className="rounded-lg p-1.5 text-[var(--text-dim)] transition-colors hover:bg-[var(--color-coral)]/15 hover:text-[var(--color-coral)]"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-                      <path d="M4 7h16M10 11v6M14 11v6M5 7l1 13a1 1 0 001 1h10a1 1 0 001-1l1-13M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-                    </svg>
-                  </button>
+                  <div className="flex items-center justify-end gap-1">
+                    <button
+                      onClick={() => onEdit?.(t.id)}
+                      aria-label={`Edit ${t.country} trip`}
+                      className="rounded-lg p-1.5 text-[var(--text-dim)] transition-colors hover:bg-[var(--color-brass)]/15 hover:text-[var(--color-brass)]"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                        <path d="M4 20h4l10.5-10.5a2 2 0 000-2.83l-1.17-1.17a2 2 0 00-2.83 0L4 16v4zM13.5 6.5l4 4" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </button>
+                    <button
+                      onClick={() => setPending(t)}
+                      aria-label={`Delete ${t.country} trip`}
+                      className="rounded-lg p-1.5 text-[var(--text-dim)] transition-colors hover:bg-[var(--color-coral)]/15 hover:text-[var(--color-coral)]"
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                        <path d="M4 7h16M10 11v6M14 11v6M5 7l1 13a1 1 0 001 1h10a1 1 0 001-1l1-13M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </button>
+                  </div>
                 </td>
               )}
             </tr>

@@ -1,20 +1,47 @@
-import { useState } from "react";
-import type { Country } from "../types";
+import { useEffect, useState } from "react";
+import type { Country, Trip } from "../types";
 import { clampDays, MAX_DAYS, REGION_LEVELS } from "../lib/kri";
 import SearchableSelect from "./SearchableSelect";
 
 interface Props {
   countries: Country[];
   onAdd: (code: string, days: number, regionFactor: number) => void;
+  // When set, the form edits this trip instead of logging a new one.
+  editing?: Trip | null;
+  onUpdate?: (id: string, code: string, days: number, regionFactor: number) => void;
+  onCancelEdit?: () => void;
 }
 
+const DEFAULT_DAYS = 7;
+
 // Form for logging a single trip: where, how long, and how widely you roamed
-// (a graded region factor from 1.0 to 1.3 — see REGION_LEVELS).
-export default function TripForm({ countries, onAdd }: Props) {
+// (a graded region factor from 1.0 to 1.3 — see REGION_LEVELS). When `editing`
+// is provided it doubles as an edit form, pre-filled with that trip's values.
+export default function TripForm({ countries, onAdd, editing, onUpdate, onCancelEdit }: Props) {
   const [code, setCode] = useState<string | null>(null);
-  const [days, setDays] = useState(7);
+  const [days, setDays] = useState(DEFAULT_DAYS);
   const [regionFactor, setRegionFactor] = useState(1.0);
   const [error, setError] = useState<string | null>(null);
+
+  const isEditing = !!editing;
+
+  // Pull the trip's values into the form when an edit begins (or switches to a
+  // different trip). Keyed on the id so unrelated re-renders don't reset edits.
+  useEffect(() => {
+    if (editing) {
+      setCode(editing.code);
+      setDays(editing.days);
+      setRegionFactor(editing.regionFactor);
+      setError(null);
+    }
+  }, [editing]);
+
+  function reset() {
+    setCode(null);
+    setDays(DEFAULT_DAYS);
+    setRegionFactor(1.0);
+    setError(null);
+  }
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -22,11 +49,17 @@ export default function TripForm({ countries, onAdd }: Props) {
       setError("Choose a country first.");
       return;
     }
-    onAdd(code, clampDays(days || 1), regionFactor);
-    setCode(null);
-    setDays(7);
-    setRegionFactor(1.0);
-    setError(null);
+    if (editing) {
+      onUpdate?.(editing.id, code, clampDays(days || 1), regionFactor);
+    } else {
+      onAdd(code, clampDays(days || 1), regionFactor);
+    }
+    reset();
+  }
+
+  function cancel() {
+    reset();
+    onCancelEdit?.();
   }
 
   return (
@@ -111,13 +144,25 @@ export default function TripForm({ countries, onAdd }: Props) {
 
       {error && <p className="text-sm text-[var(--color-coral)]">{error}</p>}
 
-      <button
-        type="submit"
-        className="btn-brass w-full rounded-xl px-4 py-3 font-semibold transition-transform active:scale-[0.98]"
-        style={{ boxShadow: "0 10px 30px -12px var(--color-brass)" }}
-      >
-        Log this trip
-      </button>
+      <div className="flex gap-2">
+        {isEditing && (
+          <button
+            type="button"
+            onClick={cancel}
+            className="rounded-xl border px-4 py-3 font-semibold text-[var(--text-dim)] transition-colors hover:text-[var(--heading)]"
+            style={{ background: "var(--surface-2)" }}
+          >
+            Cancel
+          </button>
+        )}
+        <button
+          type="submit"
+          className="btn-brass w-full rounded-xl px-4 py-3 font-semibold transition-transform active:scale-[0.98]"
+          style={{ boxShadow: "0 10px 30px -12px var(--color-brass)" }}
+        >
+          {isEditing ? "Save changes" : "Log this trip"}
+        </button>
+      </div>
     </form>
   );
 }

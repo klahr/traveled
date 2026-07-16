@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchCountries } from "./api";
 import type { Country, Trip } from "./types";
 import { rebaseTrips, totalKRI } from "./lib/kri";
@@ -55,6 +55,9 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(readTheme);
 
   const [trips, setTrips] = useState<Trip[]>(readLocalTrips);
+  // Id of the trip currently open for editing in the log form (null = add mode).
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const formRef = useRef<HTMLElement | null>(null);
 
   // Anonymous progress sync: `code` is the recovery token (null = local only).
   const [code, setCode] = useState<string | null>(() => getStoredCode());
@@ -239,9 +242,40 @@ export default function App() {
     [countries],
   );
 
+  const updateTrip = useCallback(
+    (id: string, code: string, days: number, regionFactor: number) => {
+      const c = countries.find((x) => x.code === code);
+      if (!c) return;
+      setTrips((prev) =>
+        prev.map((t) =>
+          t.id === id
+            ? { ...t, code: c.code, country: c.country, cd: c.cd, days, regionFactor }
+            : t,
+        ),
+      );
+      setEditingId(null);
+    },
+    [countries],
+  );
+
   const deleteTrip = useCallback((id: string) => {
     setTrips((prev) => prev.filter((t) => t.id !== id));
+    // If the deleted trip was being edited, drop back to add mode.
+    setEditingId((cur) => (cur === id ? null : cur));
   }, []);
+
+  const startEdit = useCallback((id: string) => {
+    setEditingId(id);
+    // Bring the log form into view (it sits above the table on mobile).
+    formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, []);
+
+  // The trip being edited, if it still exists (a home change can rebase trips
+  // out from under an active edit — fall back to add mode when it's gone).
+  const editingTrip = useMemo(
+    () => (editingId ? trips.find((t) => t.id === editingId) ?? null : null),
+    [editingId, trips],
+  );
 
   const kri = useMemo(() => totalKRI(trips), [trips]);
 
@@ -332,14 +366,20 @@ export default function App() {
             sections drop into the single parent column directly — letting the
             Progress (save/share) section be ordered last, below the dashboard. */}
         <aside className="contents lg:flex lg:flex-col lg:gap-6">
-          <section className="panel rise p-6">
+          <section ref={formRef} className="panel rise p-6">
             <h2 className="heading mb-5 text-lg font-semibold text-[var(--heading)]">
-              Log a trip
+              {editingTrip ? "Edit trip" : "Log a trip"}
             </h2>
             {loading ? (
               <p className="mono text-sm text-[var(--text-dim)]">Loading countries…</p>
             ) : (
-              <TripForm countries={countries} onAdd={addTrip} />
+              <TripForm
+                countries={countries}
+                onAdd={addTrip}
+                editing={editingTrip}
+                onUpdate={updateTrip}
+                onCancelEdit={() => setEditingId(null)}
+              />
             )}
           </section>
 
@@ -378,7 +418,7 @@ export default function App() {
                 {trips.length} {trips.length === 1 ? "entry" : "entries"}
               </span>
             </div>
-            <TripsTable trips={trips} onDelete={deleteTrip} />
+            <TripsTable trips={trips} onDelete={deleteTrip} onEdit={startEdit} editingId={editingId} />
           </section>
 
           {trips.length > 0 && (
