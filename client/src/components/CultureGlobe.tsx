@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import Globe, { type GlobeInstance } from "globe.gl";
 import type { Trip } from "../types";
+import { type CdTier, cdTier } from "../lib/cdColor";
 import countriesGeo from "../assets/countries.geo.json";
 
 interface Props {
@@ -13,11 +14,6 @@ interface Props {
   compare?: { aCodes: string[]; bCodes: string[]; labelA: string; labelB: string };
 }
 
-// Membership colors for compare mode.
-const BOTH_COLOR = "rgba(200, 162, 75, 0.95)"; // brass
-const ONLY_A_COLOR = "rgba(79, 176, 165, 0.9)"; // teal
-const ONLY_B_COLOR = "rgba(226, 102, 79, 0.9)"; // coral
-
 interface Feat {
   properties: { iso: string };
   geometry: { coordinates?: unknown };
@@ -26,10 +22,20 @@ interface Feat {
 const HEIGHT = 460;
 
 // App accent colors (see index.css). Cultural distance runs teal → brass →
-// coral, matching the score formula and the rank arc.
+// coral, matching the score formula and the rank arc. WebGL can't read the CSS
+// custom properties, so the palette is mirrored here as numeric triples — the
+// single source for every color the globe draws.
 const TEAL = [79, 176, 165];
 const BRASS = [200, 162, 75];
 const CORAL = [226, 102, 79];
+
+const rgba = ([r, g, b]: number[], alpha: number): string => `rgba(${r}, ${g}, ${b}, ${alpha})`;
+
+// Membership colors for compare mode, derived from the palette above so there's
+// no second place to update when the brand colors change.
+const BOTH_COLOR = rgba(BRASS, 0.95);
+const ONLY_A_COLOR = rgba(TEAL, 0.9);
+const ONLY_B_COLOR = rgba(CORAL, 0.9);
 
 const THEME = {
   dark: {
@@ -50,19 +56,13 @@ const THEME = {
   },
 } as const;
 
-function mix(a: number, b: number, t: number): number {
-  return Math.round(a + (b - a) * t);
-}
-
-// Map a 0..100 cultural distance to a teal→brass→coral color.
+// Map a 0..100 cultural distance to a teal / brass / coral color. Tiered by the
+// shared cdTier (breakpoints at 30 / 53) so a country's cap color on the globe
+// matches its badge color in the trip log exactly, rather than sitting on a
+// separate continuous gradient that pivoted at 50.
+const TIER_RGB: Record<CdTier, number[]> = { near: TEAL, mid: BRASS, far: CORAL };
 function cdColor(cd: number, alpha = 1): string {
-  const t = Math.max(0, Math.min(1, cd / 100));
-  const [from, to, u] =
-    t < 0.5 ? [TEAL, BRASS, t / 0.5] : [BRASS, CORAL, (t - 0.5) / 0.5];
-  const r = mix(from[0], to[0], u);
-  const g = mix(from[1], to[1], u);
-  const b = mix(from[2], to[2], u);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  return rgba(TIER_RGB[cdTier(cd)], alpha);
 }
 
 // Approximate a country's center from its geometry's bounding box, so we can

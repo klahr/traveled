@@ -1,5 +1,7 @@
 import type { Trip } from "../types";
+import { BASE } from "../api";
 import { migrateTrips } from "./kri";
+import { DEFAULT_HOME } from "./storage";
 
 // Anonymous progress sync. The "account" is just a recovery code (a bearer
 // token) the server mints; we keep it in localStorage and send it to load/save
@@ -8,7 +10,6 @@ import { migrateTrips } from "./kri";
 const CODE_KEY = "kri.code";
 const UPDATED_AT_KEY = "kri.updatedAt";
 const SHARE_KEY = "kri.share";
-const BASE = import.meta.env.VITE_API_BASE ?? "";
 
 export interface SavedState {
   home: string;
@@ -65,19 +66,28 @@ export async function createAccount(): Promise<string> {
   return body.code;
 }
 
+// parseStateEnvelope normalizes the server's {updatedAt, state} envelope into a
+// RemoteState, filling defaults and migrating trips. Shared by loadState and
+// loadShared so the two endpoints can't drift in how they read a saved log.
+function parseStateEnvelope(env: {
+  updatedAt?: number;
+  state?: Partial<SavedState>;
+}): RemoteState {
+  const state = env.state ?? {};
+  return {
+    updatedAt: env.updatedAt ?? 0,
+    home: state.home ?? DEFAULT_HOME,
+    trips: migrateTrips(state.trips),
+  };
+}
+
 export async function loadState(code: string): Promise<RemoteState> {
   const res = await fetch(`${BASE}/api/state`, {
     headers: { Authorization: `Bearer ${code}` },
   });
   if (res.status === 404) throw new Error("That code doesn't match any saved progress.");
   if (!res.ok) throw new Error(`Couldn't load progress (${res.status}).`);
-  const env = (await res.json()) as { updatedAt?: number; state?: Partial<SavedState> };
-  const state = env.state ?? {};
-  return {
-    updatedAt: env.updatedAt ?? 0,
-    home: state.home ?? "SE",
-    trips: migrateTrips(state.trips),
-  };
+  return parseStateEnvelope(await res.json());
 }
 
 // Saves state and returns the server's new updatedAt timestamp.
@@ -150,11 +160,5 @@ export async function loadShared(token: string): Promise<RemoteState> {
   const res = await fetch(`${BASE}/api/shared/${encodeURIComponent(token)}`);
   if (res.status === 404) throw new Error("This shared link is invalid or was turned off.");
   if (!res.ok) throw new Error(`Couldn't load shared progress (${res.status}).`);
-  const env = (await res.json()) as { updatedAt?: number; state?: Partial<SavedState> };
-  const state = env.state ?? {};
-  return {
-    updatedAt: env.updatedAt ?? 0,
-    home: state.home ?? "SE",
-    trips: migrateTrips(state.trips),
-  };
+  return parseStateEnvelope(await res.json());
 }

@@ -100,6 +100,23 @@ export function clampDays(days: number): number {
   return Math.min(MAX_DAYS, Math.max(1, Math.floor(days)));
 }
 
+// rebaseTrips re-scores each trip's CD and country name against a freshly
+// fetched country table, and DROPS any trip whose code names no country in it.
+// Legitimate trip codes always resolve (they came from this same list); an
+// unresolved code can only be a fabricated or stale entry from a hand-edited
+// store or a crafted share/compare blob, so it is pruned rather than scored.
+// Shared by the dashboard (App) and the head-to-head Compare view, which both
+// re-base a log onto a fetched country set (the user's home, or the centroid).
+export function rebaseTrips(
+  trips: Trip[],
+  cdByCode: Map<string, { cd: number; country: string }>,
+): Trip[] {
+  return trips.flatMap((t) => {
+    const c = cdByCode.get(t.code);
+    return c ? [{ ...t, cd: c.cd, country: c.country }] : [];
+  });
+}
+
 // A country's contribution, computed from ALL trips to that country pooled
 // together. Days are summed *before* the logarithm so that splitting one long
 // visit into several short ones can't inflate the score — the index is

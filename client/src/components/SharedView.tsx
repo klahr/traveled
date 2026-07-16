@@ -2,30 +2,30 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { fetchCountries } from "../api";
 import { compareUrl, extractShareToken, loadShared } from "../lib/account";
 import { totalKRI } from "../lib/kri";
+import { DEFAULT_HOME, applyTheme, readTheme } from "../lib/storage";
 import type { Trip } from "../types";
 import ScoreArc from "./ScoreArc";
 import StatsPanel from "./StatsPanel";
 import ImpactChart from "./ImpactChart";
 import TripsTable from "./TripsTable";
+import { ChartYourOwnLink, GlobeFallback } from "./ui";
 
 const CultureGlobe = lazy(() => import("./CultureGlobe"));
-
-const THEME_KEY = "kri.theme";
 
 // Read-only dashboard rendered when the app is opened with ?share=<token>.
 // It shows someone else's progress — globe, stats, and trip log — with no
 // editing controls and no account panel.
 export default function SharedView({ token }: { token: string }) {
   const [trips, setTrips] = useState<Trip[]>([]);
-  const [home, setHome] = useState("SE");
+  const [home, setHome] = useState(DEFAULT_HOME);
   const [homeName, setHomeName] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [otherLink, setOtherLink] = useState("");
-  const theme = (localStorage.getItem(THEME_KEY) as "dark" | "light") ?? "dark";
+  const theme = readTheme();
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    applyTheme(theme);
   }, [theme]);
 
   useEffect(() => {
@@ -64,13 +64,7 @@ export default function SharedView({ token }: { token: string }) {
         <div>
           <p className="heading mb-2 text-xl text-[var(--heading)]">Can&rsquo;t open this link</p>
           <p className="mb-6 text-sm text-[var(--text-dim)]">{error}</p>
-          <a
-            href={ownPath}
-            className="rounded-xl px-4 py-2 text-sm font-semibold text-[#0e1525]"
-            style={{ background: "linear-gradient(135deg, var(--color-brass-soft), var(--color-brass))" }}
-          >
-            Chart your own →
-          </a>
+          <ChartYourOwnLink href={ownPath} />
         </div>
       </div>
     );
@@ -99,13 +93,7 @@ export default function SharedView({ token }: { token: string }) {
             viewing it read-only.
           </p>
         </div>
-        <a
-          href={ownPath}
-          className="mt-2 shrink-0 rounded-xl px-4 py-2 text-sm font-semibold text-[#0e1525]"
-          style={{ background: "linear-gradient(135deg, var(--color-brass-soft), var(--color-brass))" }}
-        >
-          Chart your own →
-        </a>
+        <ChartYourOwnLink href={ownPath} className="mt-2 shrink-0" />
       </header>
 
       {/* Compare entry */}
@@ -147,13 +135,7 @@ export default function SharedView({ token }: { token: string }) {
           <h2 className="heading text-lg font-semibold text-[var(--heading)]">Cultural globe</h2>
           <span className="eyebrow">colored by cultural distance</span>
         </div>
-        <Suspense
-          fallback={
-            <div className="grid place-items-center text-sm text-[var(--text-dim)]" style={{ height: 460 }}>
-              Spinning up the globe…
-            </div>
-          }
-        >
+        <Suspense fallback={<GlobeFallback />}>
           <CultureGlobe trips={trips} home={home} homeName={homeName || home} theme={theme} />
         </Suspense>
       </section>

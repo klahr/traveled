@@ -1,15 +1,13 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { fetchCountries } from "../api";
 import { loadShared } from "../lib/account";
-import { migrateTrips, rankFor, totalKRI, tripStats } from "../lib/kri";
+import { rankFor, rebaseTrips, totalKRI, tripStats } from "../lib/kri";
+import { applyTheme, readLocalHome, readLocalTrips, readTheme } from "../lib/storage";
 import type { Trip } from "../types";
 import ScoreArc from "./ScoreArc";
+import { ChartYourOwnLink, GlobeFallback } from "./ui";
 
 const CultureGlobe = lazy(() => import("./CultureGlobe"));
-
-const THEME_KEY = "kri.theme";
-const TRIPS_KEY = "kri.trips";
-const HOME_KEY = "kri.home";
 
 // Both logs are re-based onto the data set's cultural centroid (a synthetic,
 // home-independent reference point served by the API) rather than onto either
@@ -31,15 +29,6 @@ interface Side {
   countries: Map<string, string>; // code -> name
 }
 
-function readLocalTrips(): Trip[] {
-  try {
-    const raw = localStorage.getItem(TRIPS_KEY);
-    return raw ? migrateTrips(JSON.parse(raw)) : [];
-  } catch {
-    return [];
-  }
-}
-
 // A raw side before re-basing: where the trips came from.
 interface RawSide {
   isLocal: boolean;
@@ -52,10 +41,10 @@ export default function CompareView({ tokens }: { tokens: string[] }) {
   const [homeName, setHomeName] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const theme = (localStorage.getItem(THEME_KEY) as "dark" | "light") ?? "dark";
+  const theme = readTheme();
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
+    applyTheme(theme);
   }, [theme]);
 
   useEffect(() => {
@@ -63,7 +52,7 @@ export default function CompareView({ tokens }: { tokens: string[] }) {
 
     async function loadRaw(token: string | null): Promise<RawSide> {
       if (token === null) {
-        return { isLocal: true, home: localStorage.getItem(HOME_KEY) ?? "SE", trips: readLocalTrips() };
+        return { isLocal: true, home: readLocalHome(), trips: readLocalTrips() };
       }
       const s = await loadShared(token);
       return { isLocal: false, home: s.home, trips: s.trips };
@@ -88,11 +77,8 @@ export default function CompareView({ tokens }: { tokens: string[] }) {
         const build = (raw: RawSide, fallbackLabel: string): Side => {
           // Re-base onto the centroid and drop codes that name no real country,
           // so a crafted share/compare blob can't pad a side's KRI with
-          // fabricated countries (see migrateTrips / aggregateByCountry).
-          const rebased = raw.trips.flatMap((t) => {
-            const c = cdByCode.get(t.code);
-            return c ? [{ ...t, cd: c.cd, country: c.country }] : [];
-          });
+          // fabricated countries (see rebaseTrips).
+          const rebased = rebaseTrips(raw.trips, cdByCode);
           const countries = new Map<string, string>();
           for (const t of rebased) countries.set(t.code, t.country);
           return {
@@ -154,13 +140,7 @@ export default function CompareView({ tokens }: { tokens: string[] }) {
         <div>
           <p className="heading mb-2 text-xl text-[var(--heading)]">Can&rsquo;t compare these logs</p>
           <p className="mb-6 text-sm text-[var(--text-dim)]">{error ?? "One of the links is invalid."}</p>
-          <a
-            href={ownPath}
-            className="rounded-xl px-4 py-2 text-sm font-semibold text-[#0e1525]"
-            style={{ background: "linear-gradient(135deg, var(--color-brass-soft), var(--color-brass))" }}
-          >
-            Chart your own →
-          </a>
+          <ChartYourOwnLink href={ownPath} />
         </div>
       </div>
     );
@@ -196,13 +176,7 @@ export default function CompareView({ tokens }: { tokens: string[] }) {
             comparable no matter where either traveller is from.
           </p>
         </div>
-        <a
-          href={ownPath}
-          className="mt-2 shrink-0 rounded-xl px-4 py-2 text-sm font-semibold text-[#0e1525]"
-          style={{ background: "linear-gradient(135deg, var(--color-brass-soft), var(--color-brass))" }}
-        >
-          Chart your own →
-        </a>
+        <ChartYourOwnLink href={ownPath} className="mt-2 shrink-0" />
       </header>
 
       {/* Head-to-head KRI */}
@@ -240,7 +214,7 @@ export default function CompareView({ tokens }: { tokens: string[] }) {
             <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: "var(--color-coral)" }} /> {b.label}</span>
           </div>
         </div>
-        <Suspense fallback={<div className="grid place-items-center text-sm text-[var(--text-dim)]" style={{ height: 460 }}>Spinning up the globe…</div>}>
+        <Suspense fallback={<GlobeFallback />}>
           <CultureGlobe
             trips={a.trips}
             home={a.home}

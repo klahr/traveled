@@ -1,7 +1,16 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { fetchCountries } from "./api";
 import type { Country, Trip } from "./types";
-import { migrateTrips, totalKRI } from "./lib/kri";
+import { rebaseTrips, totalKRI } from "./lib/kri";
+import {
+  type Theme,
+  applyTheme,
+  readLocalHome,
+  readLocalTrips,
+  readTheme,
+  writeLocalHome,
+  writeLocalTrips,
+} from "./lib/storage";
 import SearchableSelect from "./components/SearchableSelect";
 import ScoreArc from "./components/ScoreArc";
 import TripForm from "./components/TripForm";
@@ -9,6 +18,7 @@ import TripsTable from "./components/TripsTable";
 import StatsPanel from "./components/StatsPanel";
 import ImpactChart from "./components/ImpactChart";
 import Formula from "./components/Formula";
+import { GlobeFallback } from "./components/ui";
 import AccountPanel, { type SyncStatus } from "./components/AccountPanel";
 import {
   ApiError,
@@ -29,10 +39,6 @@ import {
 // the initial bundle small.
 const CultureGlobe = lazy(() => import("./components/CultureGlobe"));
 
-const HOME_KEY = "kri.home";
-const TRIPS_KEY = "kri.trips";
-const THEME_KEY = "kri.theme";
-
 // A tiny id generator (no crypto dependency needed for local rows).
 let seq = 0;
 function newId() {
@@ -41,23 +47,14 @@ function newId() {
 }
 
 export default function App() {
-  const [home, setHome] = useState<string>(() => localStorage.getItem(HOME_KEY) ?? "SE");
+  const [home, setHome] = useState<string>(readLocalHome);
   const [homeName, setHomeName] = useState<string>("Sweden");
   const [countries, setCountries] = useState<Country[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [theme, setTheme] = useState<"dark" | "light">(
-    () => (localStorage.getItem(THEME_KEY) as "dark" | "light") ?? "dark",
-  );
+  const [theme, setTheme] = useState<Theme>(readTheme);
 
-  const [trips, setTrips] = useState<Trip[]>(() => {
-    try {
-      const raw = localStorage.getItem(TRIPS_KEY);
-      return raw ? migrateTrips(JSON.parse(raw)) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [trips, setTrips] = useState<Trip[]>(readLocalTrips);
 
   // Anonymous progress sync: `code` is the recovery token (null = local only).
   const [code, setCode] = useState<string | null>(() => getStoredCode());
@@ -69,16 +66,15 @@ export default function App() {
 
   // Theme: reflect onto <html> and persist.
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem(THEME_KEY, theme);
+    applyTheme(theme);
   }, [theme]);
 
   useEffect(() => {
-    localStorage.setItem(TRIPS_KEY, JSON.stringify(trips));
+    writeLocalTrips(trips);
   }, [trips]);
 
   useEffect(() => {
-    localStorage.setItem(HOME_KEY, home);
+    writeLocalHome(home);
   }, [home]);
 
   // Persist the recovery code and share token locally.
@@ -213,18 +209,12 @@ export default function App() {
         if (cancelled) return;
         setCountries(data.countries);
         setHomeName(data.homeName);
-        const byCode = new Map(data.countries.map((c) => [c.code, c]));
-        // Re-base each trip onto the fresh home's cultural distances, and drop
-        // any trip whose code names no real country. Legitimate trips always
-        // resolve (their codes come from this same list); an unresolved code
-        // can only be a fabricated entry from a hand-edited store or a crafted
-        // share/compare blob, so it's pruned rather than scored.
-        setTrips((prev) =>
-          prev.flatMap((t) => {
-            const c = byCode.get(t.code);
-            return c ? [{ ...t, cd: c.cd, country: c.country }] : [];
-          }),
+        // Re-base each trip onto the fresh home's cultural distances, dropping
+        // any code that names no real country (see rebaseTrips).
+        const cdByCode = new Map(
+          data.countries.map((c) => [c.code, { cd: c.cd, country: c.country }]),
         );
+        setTrips((prev) => rebaseTrips(prev, cdByCode));
       })
       .catch((err: Error) => {
         if (!cancelled) setError(err.message);
@@ -331,16 +321,7 @@ export default function App() {
             </span>
           </div>
         </div>
-        <Suspense
-          fallback={
-            <div
-              className="grid place-items-center text-sm text-[var(--text-dim)]"
-              style={{ height: 460 }}
-            >
-              Spinning up the globe…
-            </div>
-          }
-        >
+        <Suspense fallback={<GlobeFallback />}>
           <CultureGlobe trips={trips} home={home} homeName={homeName} theme={theme} />
         </Suspense>
       </section>

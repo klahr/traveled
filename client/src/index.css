@@ -155,6 +155,14 @@ body::before {
   font-family: var(--font-display);
 }
 
+/* Primary call-to-action: the brass gradient button/link. Single source for the
+   gradient and its on-brass foreground, which were previously inlined at every
+   call site. Layout (padding, radius, weight) stays with each button's classes. */
+.btn-brass {
+  background: linear-gradient(135deg, var(--color-brass-soft), var(--color-brass));
+  color: #0e1525;
+}
+
 /* Custom scrollbar for dropdown lists */
 .scroll-thin::-webkit-scrollbar {
   width: 8px;

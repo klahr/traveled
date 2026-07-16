@@ -277,8 +277,7 @@ export default function AccountPanel({
             <button
               type="submit"
               disabled={busy || !input.trim()}
-              className="rounded-xl px-3 py-2 text-sm font-semibold text-[#0e1525] disabled:opacity-50"
-              style={{ background: "linear-gradient(135deg, var(--color-brass-soft), var(--color-brass))" }}
+              className="btn-brass rounded-xl px-3 py-2 text-sm font-semibold disabled:opacity-50"
             >
               {busy ? "Restoring…" : "Restore"}
             </button>
@@ -301,11 +300,8 @@ export default function AccountPanel({
             type="button"
             disabled={busy}
             onClick={() => run(onCreate)}
-            className="rounded-xl px-4 py-2 text-sm font-semibold text-[#0e1525] transition-transform active:scale-[0.98] disabled:opacity-50"
-            style={{
-              background: "linear-gradient(135deg, var(--color-brass-soft), var(--color-brass))",
-              boxShadow: "0 10px 30px -12px var(--color-brass)",
-            }}
+            className="btn-brass rounded-xl px-4 py-2 text-sm font-semibold transition-transform active:scale-[0.98] disabled:opacity-50"
+            style={{ boxShadow: "0 10px 30px -12px var(--color-brass)" }}
           >
             {busy ? "Creating…" : "Save my progress"}
           </button>

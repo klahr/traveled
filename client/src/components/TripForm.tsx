@@ -113,11 +113,8 @@ export default function TripForm({ countries, onAdd }: Props) {
 
       <button
         type="submit"
-        className="w-full rounded-xl px-4 py-3 font-semibold text-[#0e1525] transition-transform active:scale-[0.98]"
-        style={{
-          background: "linear-gradient(135deg, var(--color-brass-soft), var(--color-brass))",
-          boxShadow: "0 10px 30px -12px var(--color-brass)",
-        }}
+        className="btn-brass w-full rounded-xl px-4 py-3 font-semibold transition-transform active:scale-[0.98]"
+        style={{ boxShadow: "0 10px 30px -12px var(--color-brass)" }}
       >
         Log this trip
       </button>

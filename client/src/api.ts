@@ -1,8 +1,9 @@
 import type { CountriesResponse } from "./types";
 
 // Base URL is empty in dev (Vite proxies /api to the Go server) and can be
-// overridden at build time for a split deployment.
-const BASE = import.meta.env.VITE_API_BASE ?? "";
+// overridden at build time for a split deployment. Exported so the account API
+// (lib/account.ts) shares one definition instead of redeclaring it.
+export const BASE = import.meta.env.VITE_API_BASE ?? "";
 
 export async function fetchCountries(home: string): Promise<CountriesResponse> {
   const res = await fetch(`${BASE}/api/countries?home=${encodeURIComponent(home)}`);

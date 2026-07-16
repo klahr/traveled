@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Country } from "../types";
+import { cdTier } from "../lib/cdColor";
 
 interface Props {
   countries: Country[];
@@ -166,9 +167,14 @@ export default function SearchableSelect({
 }
 
 // Small colored readout for a CD value (0..100): teal → brass → coral as
-// distance grows.
+// distance grows. Tiered by the shared cdTier so the badge color always matches
+// the globe's for the same country.
 export function CDReadout({ cd }: { cd: number }) {
-  const color = cd < 30 ? "var(--color-teal)" : cd < 53 ? "var(--color-brass)" : "var(--color-coral)";
+  const color = {
+    near: "var(--color-teal)",
+    mid: "var(--color-brass)",
+    far: "var(--color-coral)",
+  }[cdTier(cd)];
   return (
     <span className="mono shrink-0 text-xs" style={{ color }}>
       {Math.round(cd)}
