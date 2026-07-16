@@ -19,8 +19,8 @@ be neighbours on the map and worlds apart culturally — or the reverse.
 Each country you've visited contributes a score:
 
 ```
-Country score = CD × log₁₀(total days + 1) × region factor
-KRI           = Σ  country scores
+Country score = CD × log₁₀(total days + ½) × region factor
+KRI           = Σᵢ  s₍ᵢ₎ / √i     (country scores ranked high→low)
 ```
 
 - **CD — cultural distance (0–100).** The normalized Euclidean distance between
@@ -34,13 +34,24 @@ KRI           = Σ  country scores
   `d_max` is the largest distance between any two countries in the data set — so
   the most culturally different real pair sits at exactly 100.
 
-- **log₁₀(total days + 1).** Diminishing returns: your first days abroad teach
+- **log₁₀(total days + ½).** Diminishing returns: your first days abroad teach
   you the most. All days in a country are *pooled before* the logarithm, so
-  splitting one long stay into many short ones can't inflate the score.
+  splitting one long stay into many short ones can't inflate the score. The ½
+  offset (rather than +1) pulls the very short end down, so a single-day stamp
+  is worth about a fifth of a week rather than a third.
 
-- **Region factor (1.0–1.3).** A day-weighted nudge for trips that roamed across
-  multiple regions — proportional to the share of days that did, so a single
-  multi-region day can't multiply an entire country's score.
+- **Region factor (1.0–1.3).** A graded, casual self-report of how widely a trip
+  roamed — one spot (×1.0), one region (×1.1), a few regions (×1.2), or all over
+  (×1.3). It's day-weighted per country (the average of its trips' factors
+  weighted by days), so a single wide-roaming day can't multiply an entire
+  country's score.
+
+- **Breadth damping (`1/√i`).** Per-country scores are ranked highest-first and
+  the *i*-th is weighted by `1/√i` — the top country counts in full, the second
+  ~0.71×, the third ~0.58×, and so on. Breadth gets diminishing returns while
+  depth is untouched (a single country is always rank 1), so a stamp-collector
+  can't outscore a committed traveler. It stays monotonic: one more country can
+  only raise your KRI.
 
 In the app these formulas are rendered as real math (KaTeX), and the footer
 explains each term in plain language.

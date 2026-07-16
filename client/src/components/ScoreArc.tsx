@@ -7,9 +7,9 @@ import { RANKS, rankFor } from "../lib/kri";
 function scoreToFraction(kri: number): number {
   const anchors = [
     { s: RANKS[0].min, f: 0 }, // 0
-    { s: RANKS[1].min, f: 1 / 3 }, // 124
-    { s: RANKS[2].min, f: 2 / 3 }, // 615
-    { s: RANKS[3].min, f: 1 }, // 1537
+    { s: RANKS[1].min, f: 1 / 3 }, // 120
+    { s: RANKS[2].min, f: 2 / 3 }, // 340
+    { s: RANKS[3].min, f: 1 }, // 620
   ];
   if (kri >= anchors[anchors.length - 1].s) return 1;
   for (let i = 0; i < anchors.length - 1; i++) {

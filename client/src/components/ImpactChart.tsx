@@ -1,5 +1,5 @@
 import type { Trip } from "../types";
-import { aggregateByCountry } from "../lib/kri";
+import { aggregateByCountry, BREADTH_DAMPING } from "../lib/kri";
 
 // Horizontal bar chart ranking destinations by their contribution to the KRI.
 // Trips are pooled per country (so revisits and split trips read as one
@@ -10,7 +10,13 @@ export default function ImpactChart({ trips }: { trips: Trip[] }) {
 
   const dests = aggregateByCountry(trips).sort((a, b) => b.score - a.score);
   const max = dests[0].score || 1;
-  const total = dests.reduce((s, d) => s + d.score, 0) || 1;
+  // A country's real share of the KRI is its score damped by its breadth rank
+  // (1/√rank), not its raw score: the KRI is the breadth-dampened sum, so these
+  // damped contributions are what actually add up to it. Dividing raw scores by
+  // their plain sum would report shares of a number that isn't the KRI. `dests`
+  // is already sorted highest-first, so the array index is the breadth rank.
+  const contrib = dests.map((d, i) => d.score / Math.pow(i + 1, BREADTH_DAMPING));
+  const total = contrib.reduce((s, c) => s + c, 0) || 1;
 
   return (
     <div className="space-y-3">
@@ -31,13 +37,13 @@ export default function ImpactChart({ trips }: { trips: Trip[] }) {
                     · {d.trips} trips
                   </span>
                 )}
-                {d.multiRegion && (
-                  <span className="mono text-[10px] text-[var(--color-brass)]">×1.3</span>
+                {d.factor > 1 && (
+                  <span className="mono text-[10px] text-[var(--color-brass)]">×{d.factor.toFixed(1)}</span>
                 )}
               </span>
               <span className="flex shrink-0 items-baseline gap-2">
                 <span className="mono text-xs text-[var(--text-dim)]">
-                  {Math.round((d.score / total) * 100)}%
+                  {Math.round((contrib[i] / total) * 100)}%
                 </span>
                 <span className="mono font-bold" style={{ color: isTop ? "var(--color-brass-soft)" : "var(--text)" }}>
                   {d.score.toFixed(1)}

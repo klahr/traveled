@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { fetchCountries } from "../api";
 import { loadShared } from "../lib/account";
-import { rankFor, totalKRI, tripStats } from "../lib/kri";
+import { migrateTrips, rankFor, totalKRI, tripStats } from "../lib/kri";
 import type { Trip } from "../types";
 import ScoreArc from "./ScoreArc";
 
@@ -11,11 +11,21 @@ const THEME_KEY = "kri.theme";
 const TRIPS_KEY = "kri.trips";
 const HOME_KEY = "kri.home";
 
+// Both logs are re-based onto the data set's cultural centroid (a synthetic,
+// home-independent reference point served by the API) rather than onto either
+// side's home. Cultural distance is home-relative, so scoring from one side's
+// home would let argument order decide the winner — and would advantage whoever
+// happens to come from a culturally isolated country. The centroid is neutral
+// and identical for both, so the comparison is symmetric. See centroidHome in
+// server/main.go.
+const COMPARE_BASIS = "CENTROID";
+
 interface Side {
   label: string;
   isLocal: boolean;
   home: string;
-  trips: Trip[]; // re-based onto the common home
+  homeName: string; // display name of this side's real home (for the globe marker)
+  trips: Trip[]; // re-based onto the centroid basis
   kri: number;
   codes: string[];
   countries: Map<string, string>; // code -> name
@@ -24,7 +34,7 @@ interface Side {
 function readLocalTrips(): Trip[] {
   try {
     const raw = localStorage.getItem(TRIPS_KEY);
-    return raw ? (JSON.parse(raw) as Trip[]) : [];
+    return raw ? migrateTrips(JSON.parse(raw)) : [];
   } catch {
     return [];
   }
@@ -67,17 +77,21 @@ export default function CompareView({ tokens }: { tokens: string[] }) {
       try {
         const raws = await Promise.all(specs.map(loadRaw));
         if (cancelled) return;
-        // Fair comparison: re-base both onto the first side's home.
-        const commonHome = raws[0].home;
-        const data = await fetchCountries(commonHome);
+        // Symmetric comparison: re-base both onto the neutral cultural centroid
+        // (see COMPARE_BASIS) rather than either side's home, so the verdict
+        // doesn't depend on argument order or on how isolated a home is.
+        const data = await fetchCountries(COMPARE_BASIS);
         if (cancelled) return;
         setHomeName(data.homeName);
         const cdByCode = new Map(data.countries.map((c) => [c.code, { cd: c.cd, country: c.country }]));
 
         const build = (raw: RawSide, fallbackLabel: string): Side => {
-          const rebased = raw.trips.map((t) => {
+          // Re-base onto the centroid and drop codes that name no real country,
+          // so a crafted share/compare blob can't pad a side's KRI with
+          // fabricated countries (see migrateTrips / aggregateByCountry).
+          const rebased = raw.trips.flatMap((t) => {
             const c = cdByCode.get(t.code);
-            return c ? { ...t, cd: c.cd, country: c.country } : t;
+            return c ? [{ ...t, cd: c.cd, country: c.country }] : [];
           });
           const countries = new Map<string, string>();
           for (const t of rebased) countries.set(t.code, t.country);
@@ -85,6 +99,7 @@ export default function CompareView({ tokens }: { tokens: string[] }) {
             label: raw.isLocal ? "You" : fallbackLabel,
             isLocal: raw.isLocal,
             home: raw.home,
+            homeName: cdByCode.get(raw.home)?.country ?? raw.home,
             trips: rebased,
             kri: totalKRI(rebased),
             codes: [...countries.keys()],
@@ -155,6 +170,12 @@ export default function CompareView({ tokens }: { tokens: string[] }) {
   const lead = a.kri - b.kri;
   const leader = lead === 0 ? null : lead > 0 ? a : b;
   const nameCountry = (code: string) => a.countries.get(code) ?? b.countries.get(code) ?? code;
+  // Stable object identity so the globe's (expensive) recolor effect only runs
+  // when the membership sets actually change, not on every parent re-render.
+  const compare = useMemo(
+    () => ({ aCodes: a.codes, bCodes: b.codes, labelA: a.label, labelB: b.label }),
+    [a.codes, b.codes, a.label, b.label],
+  );
 
   return (
     <div className="relative z-10 mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
@@ -170,8 +191,9 @@ export default function CompareView({ tokens }: { tokens: string[] }) {
           </h1>
           <p className="mt-2 max-w-lg text-sm text-[var(--text-dim)]">
             Cultural distance is measured from{" "}
-            <span className="text-[var(--text)]">{homeName}</span> for both, so the
-            scores are directly comparable.
+            <span className="text-[var(--text)]">{homeName}</span> — a neutral
+            midpoint of all cultures — for both, so the scores are directly
+            comparable no matter where either traveller is from.
           </p>
         </div>
         <a
@@ -222,9 +244,9 @@ export default function CompareView({ tokens }: { tokens: string[] }) {
           <CultureGlobe
             trips={a.trips}
             home={a.home}
-            homeName={homeName}
+            homeName={a.homeName}
             theme={theme}
-            compare={{ aCodes: a.codes, bCodes: b.codes, labelA: a.label, labelB: b.label }}
+            compare={compare}
           />
         </Suspense>
       </section>

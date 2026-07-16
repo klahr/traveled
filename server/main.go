@@ -6,6 +6,7 @@
 package main
 
 import (
+	"compress/gzip"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // dimensions.json is embedded at build time so the binary is fully
@@ -106,10 +108,19 @@ type CountryResult struct {
 
 const defaultHome = "SE"
 
+// centroidHome is a synthetic home code that measures cultural distance from the
+// data set's centroid (the mean cultural profile) rather than from any real
+// country. It gives head-to-head comparisons a neutral, order-independent basis:
+// both logs are scored from the same centre, so the verdict no longer depends on
+// whose home happens to be culturally isolated (and thus which side is listed
+// first). It is not a real ISO code and never appears in the returned list.
+const centroidHome = "CENTROID"
+
 type server struct {
 	countries   map[string]Dimensions
-	maxDistance float64 // empirical max pairwise distance, the CD normalizer
-	store       *Store  // anonymous account storage; nil disables account endpoints
+	maxDistance float64                // empirical max pairwise distance, the CD normalizer
+	centroid    [numDimensions]float64 // mean cultural profile; basis for centroidHome
+	store       *Store                 // anonymous account storage; nil disables account endpoints
 }
 
 func main() {
@@ -137,7 +148,11 @@ func main() {
 	}
 	log.Printf("cultural-distance normalizer (empirical max pairwise distance): %.1f", maxDistance)
 
-	srv := &server{countries: countries, maxDistance: maxDistance}
+	srv := &server{
+		countries:   countries,
+		maxDistance: maxDistance,
+		centroid:    culturalCentroid(countries),
+	}
 
 	// Optional anonymous-account storage for saving progress across devices.
 	// If the data directory can't be prepared, the app still runs — the account
@@ -184,24 +199,50 @@ func main() {
 	}
 	addr := ":" + port
 	log.Printf("KRI server listening on %s", addr)
-	if err := http.ListenAndServe(addr, withCORS(mux)); err != nil {
+	if err := http.ListenAndServe(addr, withCORS(withGzip(mux))); err != nil {
 		log.Fatalf("server error: %v", err)
 	}
 }
 
-// culturalDistance computes the normalized Euclidean distance between two
-// countries, scaled into the 0..100 range and rounded to one decimal. It
-// normalizes against the empirical maximum distance in the data set, so the
-// most dissimilar pair on record reads as ~100.
-func (s *server) culturalDistance(a, b Dimensions) float64 {
-	va, vb := a.vector(), b.vector()
+// euclid is the Euclidean distance between two dimension vectors.
+func euclid(a, b [numDimensions]float64) float64 {
 	var sumSq float64
 	for i := 0; i < numDimensions; i++ {
-		diff := va[i] - vb[i]
+		diff := a[i] - b[i]
 		sumSq += diff * diff
 	}
-	cd := (math.Sqrt(sumSq) / s.maxDistance) * cdScale
+	return math.Sqrt(sumSq)
+}
+
+// normalizedCD scales a raw Euclidean distance into the 0..100 range and rounds
+// to one decimal. It normalizes against the empirical maximum distance in the
+// data set, so the most dissimilar pair on record reads as ~100.
+func (s *server) normalizedCD(rawDist float64) float64 {
+	cd := (rawDist / s.maxDistance) * cdScale
 	return math.Round(cd*10) / 10
+}
+
+// culturalCentroid returns the mean dimension vector across all countries — the
+// data set's average cultural profile. It backs centroidHome, giving comparisons
+// a home-independent reference point (see centroidHome). Computed once at
+// startup and stays correct if the data set changes.
+func culturalCentroid(countries map[string]Dimensions) [numDimensions]float64 {
+	var sum [numDimensions]float64
+	for _, d := range countries {
+		v := d.vector()
+		for k := 0; k < numDimensions; k++ {
+			sum[k] += v[k]
+		}
+	}
+	var c [numDimensions]float64
+	n := float64(len(countries))
+	if n == 0 {
+		return c
+	}
+	for k := 0; k < numDimensions; k++ {
+		c[k] = sum[k] / n
+	}
+	return c
 }
 
 func (s *server) handleCountries(w http.ResponseWriter, r *http.Request) {
@@ -215,8 +256,17 @@ func (s *server) handleCountries(w http.ResponseWriter, r *http.Request) {
 		home = defaultHome
 	}
 
-	homeDims, ok := s.countries[home]
-	if !ok {
+	// Resolve the reference point: a real country's profile, or — for the
+	// synthetic centroidHome — the data set's mean profile (see centroidHome).
+	var homeVec [numDimensions]float64
+	var homeName string
+	if home == centroidHome {
+		homeVec = s.centroid
+		homeName = "the cultural centroid"
+	} else if homeDims, ok := s.countries[home]; ok {
+		homeVec = homeDims.vector()
+		homeName = homeDims.Country
+	} else {
 		writeError(w, http.StatusBadRequest,
 			fmt.Sprintf("unknown home country code %q", home))
 		return
@@ -227,7 +277,7 @@ func (s *server) handleCountries(w http.ResponseWriter, r *http.Request) {
 		results = append(results, CountryResult{
 			Code:    code,
 			Country: dims.Country,
-			CD:      s.culturalDistance(dims, homeDims),
+			CD:      s.normalizedCD(euclid(dims.vector(), homeVec)),
 			PDI:     dims.PDI,
 			IDV:     dims.IDV,
 			MAS:     dims.MAS,
@@ -249,7 +299,7 @@ func (s *server) handleCountries(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"home":      home,
-		"homeName":  homeDims.Country,
+		"homeName":  homeName,
 		"count":     len(results),
 		"countries": results,
 	})
@@ -446,11 +496,61 @@ func spaHandler(dir string) http.Handler {
 	fs := http.FileServer(http.Dir(dir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		clean := filepath.Clean(r.URL.Path)
-		if _, err := os.Stat(filepath.Join(dir, clean)); os.IsNotExist(err) {
+		info, err := os.Stat(filepath.Join(dir, clean))
+		// Serve index.html for unknown paths (client-side routes) and for the
+		// root/any directory. index.html must never be cached, or clients keep
+		// loading an old build that references since-deleted hashed asset files.
+		if os.IsNotExist(err) || (info != nil && info.IsDir()) {
+			w.Header().Set("Cache-Control", "no-cache")
 			http.ServeFile(w, r, filepath.Join(dir, "index.html"))
 			return
 		}
+		// Vite emits content-hashed asset filenames (e.g. index-HNFTQMSo.js),
+		// so their contents never change under a given name — cache forever.
+		if strings.HasPrefix(clean, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
 		fs.ServeHTTP(w, r)
+	})
+}
+
+// gzipResponseWriter compresses the response body on the way out. It defers
+// writing the Content-Length header (which no longer matches the compressed
+// size) to the underlying ResponseWriter.
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	gz *gzip.Writer
+}
+
+func (w *gzipResponseWriter) WriteHeader(status int) {
+	w.Header().Del("Content-Length")
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *gzipResponseWriter) Write(b []byte) (int, error) {
+	return w.gz.Write(b)
+}
+
+var gzipPool = sync.Pool{New: func() any { return gzip.NewWriter(io.Discard) }}
+
+// withGzip compresses responses for clients that advertise gzip support. The
+// JS/CSS bundles and JSON API payloads are highly compressible (~4x), which is
+// the single biggest transfer-size win for the app.
+func withGzip(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		gz := gzipPool.Get().(*gzip.Writer)
+		gz.Reset(w)
+		defer func() {
+			gz.Close()
+			gzipPool.Put(gz)
+		}()
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Add("Vary", "Accept-Encoding")
+		next.ServeHTTP(&gzipResponseWriter{ResponseWriter: w, gz: gz}, r)
 	})
 }
 

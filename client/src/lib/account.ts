@@ -1,4 +1,5 @@
 import type { Trip } from "../types";
+import { migrateTrips } from "./kri";
 
 // Anonymous progress sync. The "account" is just a recovery code (a bearer
 // token) the server mints; we keep it in localStorage and send it to load/save
@@ -75,7 +76,7 @@ export async function loadState(code: string): Promise<RemoteState> {
   return {
     updatedAt: env.updatedAt ?? 0,
     home: state.home ?? "SE",
-    trips: Array.isArray(state.trips) ? state.trips : [],
+    trips: migrateTrips(state.trips),
   };
 }
 
@@ -154,6 +155,6 @@ export async function loadShared(token: string): Promise<RemoteState> {
   return {
     updatedAt: env.updatedAt ?? 0,
     home: state.home ?? "SE",
-    trips: Array.isArray(state.trips) ? state.trips : [],
+    trips: migrateTrips(state.trips),
   };
 }

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { fetchCountries } from "./api";
 import type { Country, Trip } from "./types";
-import { totalKRI } from "./lib/kri";
+import { migrateTrips, totalKRI } from "./lib/kri";
 import SearchableSelect from "./components/SearchableSelect";
 import ScoreArc from "./components/ScoreArc";
 import TripForm from "./components/TripForm";
@@ -53,7 +53,7 @@ export default function App() {
   const [trips, setTrips] = useState<Trip[]>(() => {
     try {
       const raw = localStorage.getItem(TRIPS_KEY);
-      return raw ? (JSON.parse(raw) as Trip[]) : [];
+      return raw ? migrateTrips(JSON.parse(raw)) : [];
     } catch {
       return [];
     }
@@ -214,10 +214,15 @@ export default function App() {
         setCountries(data.countries);
         setHomeName(data.homeName);
         const byCode = new Map(data.countries.map((c) => [c.code, c]));
+        // Re-base each trip onto the fresh home's cultural distances, and drop
+        // any trip whose code names no real country. Legitimate trips always
+        // resolve (their codes come from this same list); an unresolved code
+        // can only be a fabricated entry from a hand-edited store or a crafted
+        // share/compare blob, so it's pruned rather than scored.
         setTrips((prev) =>
-          prev.map((t) => {
+          prev.flatMap((t) => {
             const c = byCode.get(t.code);
-            return c ? { ...t, cd: c.cd, country: c.country } : t;
+            return c ? [{ ...t, cd: c.cd, country: c.country }] : [];
           }),
         );
       })
@@ -233,11 +238,11 @@ export default function App() {
   }, [home]);
 
   const addTrip = useCallback(
-    (code: string, days: number, multiRegion: boolean) => {
+    (code: string, days: number, regionFactor: number) => {
       const c = countries.find((x) => x.code === code);
       if (!c) return;
       setTrips((prev) => [
-        { id: newId(), code: c.code, country: c.country, cd: c.cd, days, multiRegion },
+        { id: newId(), code: c.code, country: c.country, cd: c.cd, days, regionFactor },
         ...prev,
       ]);
     },
@@ -342,8 +347,10 @@ export default function App() {
 
       {/* ── Main grid ────────────────────────────────────────── */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[380px_1fr]">
-        {/* Left column: log a trip */}
-        <aside className="space-y-6">
+        {/* Left column: log a trip. On mobile the sidebar uses `contents` so its
+            sections drop into the single parent column directly — letting the
+            Progress (save/share) section be ordered last, below the dashboard. */}
+        <aside className="contents lg:flex lg:flex-col lg:gap-6">
           <section className="panel rise p-6">
             <h2 className="heading mb-5 text-lg font-semibold text-[var(--heading)]">
               Log a trip
@@ -360,7 +367,7 @@ export default function App() {
             <ScoreArc kri={kri} />
           </section>
 
-          <section className="panel rise p-6">
+          <section className="panel rise order-last p-6 lg:order-none">
             <div className="eyebrow mb-4">Progress</div>
             <AccountPanel
               code={code}
@@ -417,10 +424,10 @@ export default function App() {
 
         <div className="mb-6 space-y-3 overflow-x-auto text-[var(--heading)]">
           <Formula
-            tex={String.raw`\text{Country score} = \textcolor{#4fb0a5}{\text{CD}} \times \textcolor{#c8a24b}{\log_{10}(\text{total days} + 1)} \times \textcolor{#e2664f}{\text{region factor}}`}
+            tex={String.raw`\text{Country score} = \textcolor{#4fb0a5}{\text{CD}} \times \textcolor{#c8a24b}{\log_{10}(\text{total days} + \tfrac12)} \times \textcolor{#e2664f}{\text{region factor}}`}
           />
           <Formula
-            tex={String.raw`\text{KRI} = \sum_{\text{countries}} \text{Country score}`}
+            tex={String.raw`\text{KRI} = \sum_{i=1}^{N} \frac{s_{(i)}}{\sqrt{i}}`}
           />
         </div>
 
@@ -440,15 +447,21 @@ export default function App() {
           </p>
           <p>
             The <span className="mono font-bold" style={{ color: "var(--color-coral)" }}>region factor</span>{" "}
-            is a little nudge: stay put and it&rsquo;s ×1.0, roam across several regions
-            and it&rsquo;s ×1.3. Covering more ground stretches you more, so it earns a
-            bit extra.
+            is a little nudge for how much you got around: one spot is ×1.0, up to
+            all over the country at ×1.3, in a few steps between. Covering more ground
+            stretches you more, so it earns a bit extra.
           </p>
         </div>
 
         <p className="mt-6 max-w-3xl text-sm text-[var(--text-dim)]">
-          Add up every country&rsquo;s score and that&rsquo;s your <span className="text-[var(--text)]">KRI</span> —
-          one number for how far you&rsquo;ve wandered across the world&rsquo;s cultural map.
+          To get your <span className="text-[var(--text)]">KRI</span>, your countries are ranked from
+          biggest score to smallest{" "}
+          (<span className="mono">s<sub>(i)</sub></span> is the{" "}
+          <span className="mono">i</span>-th biggest) and each counts a little less than the one above it —
+          the top country in full, the next about ×0.7, then ×0.58, and so on. Going deep or reaching
+          genuinely new cultures keeps its full weight, while collecting quick stamps in ever more
+          countries gives less and less. The result is one number for how far you&rsquo;ve wandered across
+          the world&rsquo;s cultural map.
         </p>
 
         <div className="mt-8 max-w-3xl border-t pt-8">
@@ -459,17 +472,58 @@ export default function App() {
             />
           </div>
           <p className="text-sm leading-relaxed text-[var(--text-dim)]">
-            Each country is a point in 8 cultural dimensions (Hofstede + the World
-            Values Survey), each scored 0–100.{" "}
+            Each country is a point in 8 cultural dimensions ({" "}
+            <a
+              className="underline decoration-dotted underline-offset-2 hover:opacity-80"
+              style={{ color: "var(--color-teal)" }}
+              href="https://en.wikipedia.org/wiki/Hofstede%27s_cultural_dimensions_theory"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Hofstede
+            </a>{" "}
+            + the{" "}
+            <a
+              className="underline decoration-dotted underline-offset-2 hover:opacity-80"
+              style={{ color: "var(--color-teal)" }}
+              href="https://en.wikipedia.org/wiki/World_Values_Survey"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              World Values Survey
+            </a>
+            ), each scored 0–100.{" "}
             <Formula display={false} tex={String.raw`h_i`} /> and{" "}
             <Formula display={false} tex={String.raw`c_i`} /> are your home&rsquo;s
             and the destination&rsquo;s scores on dimension{" "}
             <Formula display={false} tex={String.raw`i`} />; the numerator is the
-            straight-line (Euclidean) distance between the two points. Dividing by{" "}
+            straight-line ({" "}
+            <a
+              className="underline decoration-dotted underline-offset-2 hover:opacity-80"
+              style={{ color: "var(--color-teal)" }}
+              href="https://en.wikipedia.org/wiki/Euclidean_distance"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Euclidean
+            </a>
+            ) distance between the two points. Dividing by{" "}
             <Formula display={false} tex={String.raw`d_{\max}`} /> — the largest
             distance between any two countries in the data set — rescales CD to
             0–100, so the most culturally different pair on record sits at exactly
             100.
+          </p>
+          <p className="mt-4 text-sm leading-relaxed text-[var(--text-dim)]">
+            One thing to keep in mind: everything is measured{" "}
+            <em>from where you call home</em>. The very same trips read as bigger
+            from a culturally out-of-the-way home and smaller from a central one —
+            so your KRI is personal to your vantage point, not a leaderboard number
+            you can hold up against someone whose home differs. The rank tiers are
+            tuned for the default home ({" "}
+            <span className="text-[var(--text)]">Sweden</span>, which happens to sit
+            unusually far from most other cultures). Head-to-head{" "}
+            <span className="text-[var(--text)]">Compare</span> sidesteps this by
+            scoring both logs from the same neutral centre instead.
           </p>
         </div>
       </footer>

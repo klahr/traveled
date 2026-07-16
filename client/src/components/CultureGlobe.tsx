@@ -98,7 +98,12 @@ export default function CultureGlobe({ trips, home, homeName, theme, compare }: 
     const el = containerRef.current;
     if (!el) return;
 
-    const world = new Globe(el)
+    const world = new Globe(el, {
+      // Cap the device pixel ratio: on HiDPI/retina screens the default (often
+      // 2) means rendering ~4x the pixels every frame — a large, invisible GPU
+      // cost for a globe this size. 1.5 keeps edges crisp at a fraction of it.
+      rendererConfig: { antialias: true, powerPreference: "high-performance" },
+    })
       .backgroundColor("rgba(0,0,0,0)")
       .showGraticules(true)
       .showAtmosphere(true)
@@ -106,6 +111,8 @@ export default function CultureGlobe({ trips, home, homeName, theme, compare }: 
       .polygonsData(countriesGeo.features as object[])
       .polygonSideColor(() => "rgba(0, 0, 0, 0.15)");
     globeRef.current = world;
+
+    world.renderer().setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 
     const controls = world.controls() as { autoRotate: boolean; autoRotateSpeed: number; enableZoom: boolean };
     controls.autoRotate = true;
@@ -117,8 +124,31 @@ export default function CultureGlobe({ trips, home, homeName, theme, compare }: 
     const ro = new ResizeObserver(resize);
     ro.observe(el);
 
+    // The globe drives a continuous requestAnimationFrame loop (auto-rotation),
+    // which keeps the GPU busy even while the user is reading the dashboard far
+    // below it. Pause that loop whenever the globe is off-screen or the tab is
+    // hidden, and resume when it comes back into view — so it only costs frames
+    // when someone can actually see it.
+    let onScreen = true;
+    const sync = () => {
+      const active = onScreen && !document.hidden;
+      if (active) world.resumeAnimation();
+      else world.pauseAnimation();
+    };
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        onScreen = entry.isIntersecting;
+        sync();
+      },
+      { threshold: 0 },
+    );
+    io.observe(el);
+    document.addEventListener("visibilitychange", sync);
+
     return () => {
       ro.disconnect();
+      io.disconnect();
+      document.removeEventListener("visibilitychange", sync);
       (world as unknown as { _destructor?: () => void })._destructor?.();
       el.replaceChildren();
       globeRef.current = null;

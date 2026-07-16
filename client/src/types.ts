@@ -27,5 +27,7 @@ export interface Trip {
   country: string;
   cd: number;
   days: number;
-  multiRegion: boolean;
+  // How widely the trip roamed, as a region multiplier in [1.0 .. 1.3].
+  // See REGION_LEVELS in lib/kri.ts for the graded levels this maps to.
+  regionFactor: number;
 }

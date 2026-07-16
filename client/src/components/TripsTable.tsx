@@ -57,9 +57,9 @@ export default function TripsTable({ trips, onDelete, readOnly = false }: Props)
                 <CDReadout cd={t.cd} />
               </td>
               <td className="px-3 py-3 text-center">
-                {t.multiRegion ? (
+                {t.regionFactor > 1 ? (
                   <span className="mono rounded-md px-2 py-0.5 text-xs" style={{ background: "color-mix(in oklab, var(--color-brass) 20%, transparent)", color: "var(--color-brass-soft)" }}>
-                    ×1.3
+                    ×{t.regionFactor.toFixed(1)}
                   </span>
                 ) : (
                   <span className="mono text-xs text-[var(--text-dim)]">—</span>

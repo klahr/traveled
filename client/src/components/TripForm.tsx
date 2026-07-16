@@ -1,19 +1,19 @@
 import { useState } from "react";
 import type { Country } from "../types";
-import { clampDays, MAX_DAYS } from "../lib/kri";
+import { clampDays, MAX_DAYS, REGION_LEVELS } from "../lib/kri";
 import SearchableSelect from "./SearchableSelect";
 
 interface Props {
   countries: Country[];
-  onAdd: (code: string, days: number, multiRegion: boolean) => void;
+  onAdd: (code: string, days: number, regionFactor: number) => void;
 }
 
-// Form for logging a single trip: where, how long, and whether it spanned
-// multiple regions (which applies the 1.3× exploration bonus).
+// Form for logging a single trip: where, how long, and how widely you roamed
+// (a graded region factor from 1.0 to 1.3 — see REGION_LEVELS).
 export default function TripForm({ countries, onAdd }: Props) {
   const [code, setCode] = useState<string | null>(null);
   const [days, setDays] = useState(7);
-  const [multiRegion, setMultiRegion] = useState(false);
+  const [regionFactor, setRegionFactor] = useState(1.0);
   const [error, setError] = useState<string | null>(null);
 
   function submit(e: React.FormEvent) {
@@ -22,10 +22,10 @@ export default function TripForm({ countries, onAdd }: Props) {
       setError("Choose a country first.");
       return;
     }
-    onAdd(code, clampDays(days || 1), multiRegion);
+    onAdd(code, clampDays(days || 1), regionFactor);
     setCode(null);
     setDays(7);
-    setMultiRegion(false);
+    setRegionFactor(1.0);
     setError(null);
   }
 
@@ -48,67 +48,64 @@ export default function TripForm({ countries, onAdd }: Props) {
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <label htmlFor="trip-days" className="eyebrow mb-2 block">
-            Days spent
-          </label>
-          <div className="flex items-center rounded-xl border" style={{ background: "var(--surface-2)" }}>
-            <button
-              type="button"
-              aria-label="Fewer days"
-              onClick={() => setDays((d) => Math.max(1, d - 1))}
-              className="px-3 py-3 text-lg text-[var(--text-dim)] transition-colors hover:text-[var(--color-brass)]"
-            >
-              −
-            </button>
-            <input
-              id="trip-days"
-              type="number"
-              min={1}
-              max={MAX_DAYS}
-              value={days}
-              onChange={(e) => setDays(clampDays(parseInt(e.target.value, 10) || 1))}
-              className="mono w-full bg-transparent text-center text-lg text-[var(--heading)] outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
-            />
-            <button
-              type="button"
-              aria-label="More days"
-              onClick={() => setDays((d) => Math.min(MAX_DAYS, d + 1))}
-              className="px-3 py-3 text-lg text-[var(--text-dim)] transition-colors hover:text-[var(--color-brass)]"
-            >
-              +
-            </button>
-          </div>
-        </div>
-
-        <div>
-          <span className="eyebrow mb-2 block">Explore depth</span>
+      <div>
+        <label htmlFor="trip-days" className="eyebrow mb-2 block">
+          Days spent
+        </label>
+        <div className="flex items-center rounded-xl border" style={{ background: "var(--surface-2)" }}>
           <button
             type="button"
-            role="switch"
-            aria-checked={multiRegion}
-            onClick={() => setMultiRegion((m) => !m)}
-            className="flex h-[52px] w-full items-center justify-between gap-2 rounded-xl border px-4 transition-colors"
-            style={{
-              background: multiRegion ? "color-mix(in oklab, var(--color-brass) 18%, var(--surface-2))" : "var(--surface-2)",
-              borderColor: multiRegion ? "var(--color-brass)" : "var(--line)",
-            }}
+            aria-label="Fewer days"
+            onClick={() => setDays((d) => Math.max(1, d - 1))}
+            className="px-3 py-3 text-lg text-[var(--text-dim)] transition-colors hover:text-[var(--color-brass)]"
           >
-            <span className="text-left text-xs leading-tight" style={{ color: multiRegion ? "var(--color-brass-soft)" : "var(--text-dim)" }}>
-              Multiple regions
-              <span className="mono ml-1">×1.3</span>
-            </span>
-            <span
-              className="relative h-6 w-11 shrink-0 rounded-full transition-colors"
-              style={{ background: multiRegion ? "var(--color-brass)" : "var(--line)" }}
-            >
-              <span
-                className="absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all"
-                style={{ left: multiRegion ? "1.375rem" : "0.125rem" }}
-              />
-            </span>
+            −
           </button>
+          <input
+            id="trip-days"
+            type="number"
+            min={1}
+            max={MAX_DAYS}
+            value={days}
+            onChange={(e) => setDays(clampDays(parseInt(e.target.value, 10) || 1))}
+            className="mono w-full bg-transparent text-center text-lg text-[var(--heading)] outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+          />
+          <button
+            type="button"
+            aria-label="More days"
+            onClick={() => setDays((d) => Math.min(MAX_DAYS, d + 1))}
+            className="px-3 py-3 text-lg text-[var(--text-dim)] transition-colors hover:text-[var(--color-brass)]"
+          >
+            +
+          </button>
+        </div>
+      </div>
+
+      <div>
+        <span className="eyebrow mb-2 block">How much did you get around?</span>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="How much did you get around?">
+          {REGION_LEVELS.map((lvl) => {
+            const selected = regionFactor === lvl.factor;
+            return (
+              <button
+                key={lvl.factor}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                title={lvl.hint}
+                onClick={() => setRegionFactor(lvl.factor)}
+                className="flex h-[52px] flex-col items-center justify-center rounded-xl border px-2 text-center transition-colors"
+                style={{
+                  background: selected ? "color-mix(in oklab, var(--color-brass) 18%, var(--surface-2))" : "var(--surface-2)",
+                  borderColor: selected ? "var(--color-brass)" : "var(--line)",
+                  color: selected ? "var(--color-brass-soft)" : "var(--text-dim)",
+                }}
+              >
+                <span className="text-xs font-medium leading-tight">{lvl.label}</span>
+                <span className="mono text-[10px] leading-tight">×{lvl.factor.toFixed(1)}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
