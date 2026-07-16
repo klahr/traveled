@@ -7,11 +7,11 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=root
-WorkingDirectory=/root/traveled/server
-ExecStart=/root/traveled/server/traveled
+WorkingDirectory=/root/dev/sourcehut/~klahr/traveled/server
+ExecStart=/root/dev/sourcehut/~klahr/traveled/server/traveled
 Environment=PORT=9137
-Environment=DATA_DIR=/root/traveled/server/data
-Environment=STATIC_DIR=/root/traveled/client/dist
+Environment=DATA_DIR=/root/dev/sourcehut/~klahr/traveled/server/data
+Environment=STATIC_DIR=/root/dev/sourcehut/~klahr/traveled/client/dist
 Restart=on-failure
 RestartSec=2
 
@@ -20,7 +20,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
 # DATA_DIR must stay writable:
-ReadWritePaths=/root/traveled/server/data
+ReadWritePaths=/root/dev/sourcehut/~klahr/traveled/server/data
 
 [Install]
 WantedBy=multi-user.target
