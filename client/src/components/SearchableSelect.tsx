@@ -12,8 +12,45 @@ interface Props {
   id?: string;
 }
 
-// An accessible, searchable country picker. Filters by name or ISO code,
-// supports full keyboard navigation, and closes on outside click / Escape.
+// Fold a string for search: strip diacritics and punctuation, lowercase, and
+// collapse whitespace. So "Türkiye" → "turkiye", "Côte d'Ivoire" → "cote d
+// ivoire", "St. Lucia" → "st lucia" — making the picker accent/punctuation
+// insensitive.
+function fold(s: string): string {
+  return s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+// Common English exonyms / alternate spellings that don't substring-match the
+// display name (which uses endonyms/official names), keyed by ISO code. These
+// are extra search terms only — the displayed name is unchanged.
+const SEARCH_ALIASES: Record<string, string[]> = {
+  TR: ["turkey"],
+  CI: ["ivory coast"],
+  US: ["usa", "america", "united states of america"],
+  GB: ["uk", "britain", "great britain", "england"],
+  AE: ["uae"],
+  CZ: ["czech republic"],
+  SZ: ["swaziland"],
+  NL: ["holland"],
+  PS: ["palestine"],
+  VA: ["holy see"],
+  CD: ["drc", "democratic republic of the congo", "zaire"],
+  CG: ["republic of the congo"],
+  TL: ["east timor"],
+  CV: ["cabo verde"],
+  KN: ["saint kitts and nevis"],
+  LC: ["saint lucia"],
+  VC: ["saint vincent and the grenadines"],
+};
+
+// An accessible, searchable country picker. Filters by name (accent- and
+// punctuation-insensitive), common English aliases, or ISO code; supports full
+// keyboard navigation, and closes on outside click / Escape.
 export default function SearchableSelect({
   countries,
   value,
@@ -31,11 +68,14 @@ export default function SearchableSelect({
   const selected = countries.find((c) => c.code === value) ?? null;
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = fold(query);
     if (!q) return countries;
-    return countries.filter(
-      (c) => c.country.toLowerCase().includes(q) || c.code.toLowerCase().includes(q),
-    );
+    const rawCode = query.trim().toLowerCase();
+    return countries.filter((c) => {
+      if (c.code.toLowerCase().includes(rawCode)) return true;
+      const hay = [fold(c.country), ...(SEARCH_ALIASES[c.code] ?? []).map(fold)].join(" ");
+      return hay.includes(q);
+    });
   }, [countries, query]);
 
   useEffect(() => {
