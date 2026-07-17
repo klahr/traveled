@@ -3,15 +3,12 @@ import { RANKS, rankFor } from "../lib/kri";
 // Maps a raw KRI score to a 0..1 arc fraction using the rank thresholds as
 // anchors, so each rank occupies an equal visual arc segment. This keeps the
 // low end (where most casual travelers sit) readable while still climbing
-// toward the open-ended top tier.
+// toward the open-ended top tier. Anchors are derived from RANKS, so adding or
+// retuning tiers needs no change here.
 function scoreToFraction(kri: number): number {
-  const anchors = [
-    { s: RANKS[0].min, f: 0 }, // 0
-    { s: RANKS[1].min, f: 1 / 3 }, // 120
-    { s: RANKS[2].min, f: 2 / 3 }, // 340
-    { s: RANKS[3].min, f: 1 }, // 620
-  ];
-  if (kri >= anchors[anchors.length - 1].s) return 1;
+  const last = RANKS.length - 1;
+  const anchors = RANKS.map((r, i) => ({ s: r.min, f: i / last }));
+  if (kri >= anchors[last].s) return 1;
   for (let i = 0; i < anchors.length - 1; i++) {
     const a = anchors[i];
     const b = anchors[i + 1];

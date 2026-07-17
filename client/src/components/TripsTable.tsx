@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import type { Trip } from "../types";
 import { tripScore } from "../lib/kri";
 import { CDReadout } from "./SearchableSelect";
@@ -12,7 +12,7 @@ interface Props {
   readOnly?: boolean;
 }
 
-export default function TripsTable({ trips, onDelete, onEdit, editingId, readOnly = false }: Props) {
+function TripsTable({ trips, onDelete, onEdit, editingId, readOnly = false }: Props) {
   const [pending, setPending] = useState<Trip | null>(null);
   // The KRI+ column shows each trip's standalone score (its own days only), so
   // trips are directly comparable regardless of siblings. These do not sum to
@@ -135,3 +135,5 @@ export default function TripsTable({ trips, onDelete, onEdit, editingId, readOnl
     </div>
   );
 }
+
+export default memo(TripsTable);

@@ -1,3 +1,4 @@
+import { memo, useMemo } from "react";
 import type { Trip } from "../types";
 import { aggregateByCountry, BREADTH_DAMPING } from "../lib/kri";
 
@@ -5,18 +6,25 @@ import { aggregateByCountry, BREADTH_DAMPING } from "../lib/kri";
 // Trips are pooled per country (so revisits and split trips read as one
 // destination) and sorted highest-impact first. Widths scale to the top
 // destination; the percentage is that destination's share of the whole KRI.
-export default function ImpactChart({ trips }: { trips: Trip[] }) {
-  if (trips.length === 0) return null;
+function ImpactChart({ trips }: { trips: Trip[] }) {
+  // Derived ranking is recomputed only when `trips` changes, not on every
+  // parent re-render (e.g. sync-status flips higher up the tree).
+  const derived = useMemo(() => {
+    if (trips.length === 0) return null;
+    const dests = aggregateByCountry(trips).sort((a, b) => b.score - a.score);
+    const max = dests[0].score || 1;
+    // A country's real share of the KRI is its score damped by its breadth rank
+    // (1/√rank), not its raw score: the KRI is the breadth-dampened sum, so these
+    // damped contributions are what actually add up to it. Dividing raw scores by
+    // their plain sum would report shares of a number that isn't the KRI. `dests`
+    // is already sorted highest-first, so the array index is the breadth rank.
+    const contrib = dests.map((d, i) => d.score / Math.pow(i + 1, BREADTH_DAMPING));
+    const total = contrib.reduce((s, c) => s + c, 0) || 1;
+    return { dests, max, contrib, total };
+  }, [trips]);
 
-  const dests = aggregateByCountry(trips).sort((a, b) => b.score - a.score);
-  const max = dests[0].score || 1;
-  // A country's real share of the KRI is its score damped by its breadth rank
-  // (1/√rank), not its raw score: the KRI is the breadth-dampened sum, so these
-  // damped contributions are what actually add up to it. Dividing raw scores by
-  // their plain sum would report shares of a number that isn't the KRI. `dests`
-  // is already sorted highest-first, so the array index is the breadth rank.
-  const contrib = dests.map((d, i) => d.score / Math.pow(i + 1, BREADTH_DAMPING));
-  const total = contrib.reduce((s, c) => s + c, 0) || 1;
+  if (!derived) return null;
+  const { dests, max, contrib, total } = derived;
 
   return (
     <div className="space-y-3">
@@ -68,3 +76,5 @@ export default function ImpactChart({ trips }: { trips: Trip[] }) {
     </div>
   );
 }
+
+export default memo(ImpactChart);

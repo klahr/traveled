@@ -1,3 +1,4 @@
+import { memo, useMemo } from "react";
 import type { Trip } from "../types";
 import { tripStats } from "../lib/kri";
 
@@ -11,8 +12,8 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
   );
 }
 
-export default function StatsPanel({ trips }: { trips: Trip[] }) {
-  const { totalDays, avgCD, furthest, countries } = tripStats(trips);
+function StatsPanel({ trips }: { trips: Trip[] }) {
+  const { totalDays, avgCD, furthest, countries } = useMemo(() => tripStats(trips), [trips]);
 
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -39,3 +40,5 @@ export default function StatsPanel({ trips }: { trips: Trip[] }) {
     </div>
   );
 }
+
+export default memo(StatsPanel);

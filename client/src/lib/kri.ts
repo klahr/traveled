@@ -282,11 +282,11 @@ export interface Rank {
 // grows with breadth without a cap (the damping only slows it), the upper tiers
 // are driven mainly by *breadth* — reaching many distinct cultures — with depth
 // as a secondary lift. A single country, however deep, tops out at ~593 and so
-// cannot on its own reach the highest tier; and enough short-hop visits will
-// reach it (e.g. ~2 days in every country clears Cosmopolitan Guru). As a rough
-// guide against a Swedish home: Cultural Adventurer ~ a couple of real long-haul
-// trips, Global Nomad ~ eight far countries or deep multi-country travel,
-// Cosmopolitan Guru ~ a dozen-plus distant countries (or a very broad log).
+// cannot on its own climb past Seasoned Voyager; the higher tiers require genuine
+// breadth. As a rough guide against a Swedish home: Cultural Adventurer ~ a couple
+// of real long-haul trips, Seasoned Voyager ~ a handful of far countries, Global
+// Nomad ~ a dozen distant countries or deep multi-country travel, Cosmopolitan
+// Guru and Boundless Wayfarer ~ scores of countries across a very broad log.
 //
 // These thresholds are inherently home-relative. CD is measured from the user's
 // chosen home, and homes vary enormously in how culturally isolated they are —
@@ -304,9 +304,11 @@ export interface Rank {
 // lower every existing user's number for no gain on a personal score.
 export const RANKS: Rank[] = [
   { label: "Local Explorer", min: 0, blurb: "Close to home, senses tuned." },
-  { label: "Cultural Adventurer", min: 120, blurb: "Venturing past the familiar." },
-  { label: "Global Nomad", min: 340, blurb: "At ease across many worlds." },
-  { label: "Cosmopolitan Guru", min: 620, blurb: "Everywhere is somewhere you know." },
+  { label: "Cultural Adventurer", min: 150, blurb: "Venturing past the familiar." },
+  { label: "Seasoned Voyager", min: 450, blurb: "Comfortable well beyond your borders." },
+  { label: "Global Nomad", min: 850, blurb: "At ease across many worlds." },
+  { label: "Cosmopolitan Guru", min: 1400, blurb: "Everywhere is somewhere you know." },
+  { label: "Boundless Wayfarer", min: 2100, blurb: "Few corners of the map remain." },
 ];
 
 export function rankFor(kri: number): { current: Rank; next: Rank | null; index: number } {

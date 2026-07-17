@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import Globe, { type GlobeInstance } from "globe.gl";
 import type { Trip } from "../types";
 import { type CdTier, cdTier } from "../lib/cdColor";
@@ -89,7 +89,7 @@ function geoCenter(geometry: { coordinates?: unknown }): { lat: number; lng: num
   return found ? { lng: (minX + maxX) / 2, lat: (minY + maxY) / 2 } : null;
 }
 
-export default function CultureGlobe({ trips, home, homeName, theme, compare }: Props) {
+function CultureGlobe({ trips, home, homeName, theme, compare }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const globeRef = useRef<GlobeInstance | null>(null);
 
@@ -264,3 +264,5 @@ export default function CultureGlobe({ trips, home, homeName, theme, compare }: 
     />
   );
 }
+
+export default memo(CultureGlobe);
