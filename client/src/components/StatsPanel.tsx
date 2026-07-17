@@ -12,10 +12,15 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
 }
 
 export default function StatsPanel({ trips }: { trips: Trip[] }) {
-  const { totalDays, avgCD, furthest } = tripStats(trips);
+  const { totalDays, avgCD, furthest, countries } = tripStats(trips);
 
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <Stat
+        label="Countries visited"
+        value={countries.toString()}
+        sub={countries === 1 ? "unique destination" : "unique destinations"}
+      />
       <Stat
         label="Days traveled"
         value={totalDays.toString()}

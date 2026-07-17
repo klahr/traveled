@@ -325,14 +325,17 @@ export interface TripStats {
   totalDays: number;
   avgCD: number;
   furthest: Trip | null;
+  countries: number;
 }
 
 export function tripStats(trips: Trip[]): TripStats {
   if (trips.length === 0) {
-    return { totalDays: 0, avgCD: 0, furthest: null };
+    return { totalDays: 0, avgCD: 0, furthest: null, countries: 0 };
   }
   const totalDays = trips.reduce((s, t) => s + clampDays(t.days), 0);
   const avgCD = trips.reduce((s, t) => s + clampCD(t.cd), 0) / trips.length;
   const furthest = trips.reduce((a, b) => (clampCD(b.cd) > clampCD(a.cd) ? b : a));
-  return { totalDays, avgCD, furthest };
+  // Distinct destinations — trips can repeat a country, so count unique codes.
+  const countries = new Set(trips.map((t) => t.code)).size;
+  return { totalDays, avgCD, furthest, countries };
 }
