@@ -6,8 +6,9 @@
 package main
 
 import (
-	"compress/gzip"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,8 +18,10 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // dimensions.json is embedded at build time so the binary is fully
@@ -121,6 +124,20 @@ type server struct {
 	maxDistance float64                // empirical max pairwise distance, the CD normalizer
 	centroid    [numDimensions]float64 // mean cultural profile; basis for centroidHome
 	store       *Store                 // anonymous account storage; nil disables account endpoints
+
+	// Cached /api/countries responses, keyed by home code. The data set is
+	// embedded and immutable, so a given home always produces byte-identical
+	// JSON — recomputing 196 distances, sorting, and re-marshalling ~23 KB on
+	// every request was pure waste. Filled lazily: there are only 197 possible
+	// keys, but most deployments will only ever see a handful.
+	respMu    sync.RWMutex
+	respCache map[string]*cachedResponse
+}
+
+// cachedResponse is a pre-marshalled country payload and its strong ETag.
+type cachedResponse struct {
+	body []byte
+	etag string
 }
 
 func main() {
@@ -139,7 +156,23 @@ func main() {
 	if _, ok := countries[defaultHome]; !ok {
 		log.Fatalf("default home country %q missing from data set", defaultHome)
 	}
-	log.Printf("loaded %d countries from %s", len(countries), dataFile)
+
+	// Integrity checks (see dataset.go). Malformed entries are fatal — they
+	// would corrupt every distance that touches them. The duplicate-vector
+	// backlog is logged loudly but tolerated; the test suite is what stops it
+	// growing.
+	dataErrs, dataWarnings := validateDataset(countries)
+	for _, w := range dataWarnings {
+		log.Printf("data warning: %s", w)
+	}
+	if len(dataErrs) > 0 {
+		for _, e := range dataErrs {
+			log.Printf("data error: %v", e)
+		}
+		log.Fatalf("%s failed validation with %d error(s)", dataFile, len(dataErrs))
+	}
+	log.Printf("loaded %d countries from %s (%d duplicate-vector group(s) outstanding)",
+		len(countries), dataFile, len(dataWarnings))
 
 	maxDistance := maxPairwiseDistance(countries)
 	if maxDistance <= 0 {
@@ -165,16 +198,38 @@ func main() {
 		log.Printf("account storage disabled (%v)", err)
 	} else {
 		srv.store = store
-		log.Printf("account storage ready at %s", dataDir)
+		log.Printf("account storage ready at %s (%d accounts)", dataDir, store.Accounts())
+		// Sweep abandoned accounts on startup and daily thereafter. Only
+		// never-written-to accounts past emptyAccountTTL are removed; accounts
+		// holding real trips are never touched (see Store.Prune).
+		go func() {
+			for {
+				if a, sh, err := store.Prune(); err != nil {
+					log.Printf("prune failed: %v", err)
+				} else if a > 0 || sh > 0 {
+					log.Printf("pruned %d empty account(s) and %d orphaned share(s)", a, sh)
+				}
+				time.Sleep(24 * time.Hour)
+			}
+		}()
 	}
+
+	// Rate limits for the endpoints that create server-side state. Minting is
+	// unauthenticated by design, so these are what keep it from being an open
+	// file-creation primitive (see ratelimit.go). The allowances are far above
+	// what a real person does — you create one account and one share link — and
+	// the burst keeps a normal back-to-back "save my progress, then share it"
+	// flow from ever seeing a 429.
+	mintLimiter := NewLimiter(10, 5)     // POST /api/account, POST/DELETE /api/share
+	stateLimiter := NewLimiter(1200, 60) // GET/PUT /api/state, GET /api/shared/…
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/countries", srv.handleCountries)
 	mux.HandleFunc("/api/health", srv.handleHealth)
-	mux.HandleFunc("/api/account", srv.handleAccount)
-	mux.HandleFunc("/api/state", srv.handleState)
-	mux.HandleFunc("/api/share", srv.handleShare)
-	mux.HandleFunc("/api/shared/", srv.handleShared)
+	mux.HandleFunc("/api/account", limited(mintLimiter, srv.handleAccount))
+	mux.HandleFunc("/api/state", limited(stateLimiter, srv.handleState))
+	mux.HandleFunc("/api/share", limited(mintLimiter, srv.handleShare))
+	mux.HandleFunc("/api/shared/", limited(stateLimiter, srv.handleShared))
 
 	// Optionally serve the built frontend from the same origin. Point
 	// STATIC_DIR at the client's production build (e.g. ../client/dist) to
@@ -199,7 +254,15 @@ func main() {
 	}
 	addr := ":" + port
 	log.Printf("KRI server listening on %s", addr)
-	if err := http.ListenAndServe(addr, withCORS(withGzip(mux))); err != nil {
+	origins := allowedOrigins()
+	if len(origins) == 0 {
+		log.Printf("cross-origin access disabled (set ALLOWED_ORIGIN to enable)")
+	} else {
+		log.Printf("cross-origin access allowed for: %s", strings.Join(origins, ", "))
+	}
+
+	handler := withSecurityHeaders(withCORS(origins, withGzip(mux)))
+	if err := http.ListenAndServe(addr, handler); err != nil {
 		log.Fatalf("server error: %v", err)
 	}
 }
@@ -256,6 +319,38 @@ func (s *server) handleCountries(w http.ResponseWriter, r *http.Request) {
 		home = defaultHome
 	}
 
+	cached, err := s.countriesResponse(home)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	// The payload for a given home never changes while this binary runs, so a
+	// returning client can revalidate for free instead of re-downloading ~23 KB.
+	w.Header().Set("ETag", cached.etag)
+	w.Header().Set("Cache-Control", "public, max-age=3600, must-revalidate")
+	if match := r.Header.Get("If-None-Match"); match != "" && etagMatches(match, cached.etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Length", strconv.Itoa(len(cached.body)))
+	w.WriteHeader(http.StatusOK)
+	w.Write(cached.body)
+}
+
+// countriesResponse returns the cached payload for a home code, computing and
+// storing it on first use. The error is a user-facing message for an unknown
+// home code.
+func (s *server) countriesResponse(home string) (*cachedResponse, error) {
+	s.respMu.RLock()
+	hit := s.respCache[home]
+	s.respMu.RUnlock()
+	if hit != nil {
+		return hit, nil
+	}
+
 	// Resolve the reference point: a real country's profile, or — for the
 	// synthetic centroidHome — the data set's mean profile (see centroidHome).
 	var homeVec [numDimensions]float64
@@ -267,9 +362,7 @@ func (s *server) handleCountries(w http.ResponseWriter, r *http.Request) {
 		homeVec = homeDims.vector()
 		homeName = homeDims.Country
 	} else {
-		writeError(w, http.StatusBadRequest,
-			fmt.Sprintf("unknown home country code %q", home))
-		return
+		return nil, fmt.Errorf("unknown home country code %q", home)
 	}
 
 	results := make([]CountryResult, 0, len(s.countries))
@@ -297,20 +390,63 @@ func (s *server) handleCountries(w http.ResponseWriter, r *http.Request) {
 		return results[i].Country < results[j].Country
 	})
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	body, err := json.Marshal(map[string]any{
 		"home":      home,
 		"homeName":  homeName,
 		"count":     len(results),
 		"countries": results,
 	})
+	if err != nil {
+		// Can't happen with these types, but never cache a partial payload.
+		return nil, fmt.Errorf("could not encode country data")
+	}
+
+	sum := sha256.Sum256(body)
+	entry := &cachedResponse{body: body, etag: `"` + hex.EncodeToString(sum[:16]) + `"`}
+
+	s.respMu.Lock()
+	if s.respCache == nil {
+		s.respCache = make(map[string]*cachedResponse, 8)
+	}
+	// A concurrent request may have filled this slot; either value is identical,
+	// so keep whichever landed first for pointer stability.
+	if existing := s.respCache[home]; existing != nil {
+		entry = existing
+	} else {
+		s.respCache[home] = entry
+	}
+	s.respMu.Unlock()
+
+	return entry, nil
+}
+
+// etagMatches reports whether an If-None-Match header lists the given ETag. It
+// accepts the "*" wildcard, a comma-separated list, and the "W/" weak prefix.
+func etagMatches(header, etag string) bool {
+	header = strings.TrimSpace(header)
+	if header == "*" {
+		return true
+	}
+	for _, candidate := range strings.Split(header, ",") {
+		c := strings.TrimSpace(candidate)
+		c = strings.TrimPrefix(c, "W/")
+		if c == etag {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"status":    "ok",
 		"countries": len(s.countries),
 		"accounts":  s.store != nil,
-	})
+	}
+	if s.store != nil {
+		payload["accountCount"] = s.store.Accounts()
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 // bearerCode extracts and normalizes the recovery code from the Authorization
@@ -336,6 +472,12 @@ func (s *server) handleAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	code, err := s.store.Create()
+	if err == ErrAtCapacity {
+		log.Printf("account creation refused: store at capacity (%d)", maxAccounts)
+		writeError(w, http.StatusServiceUnavailable,
+			"the server is not accepting new accounts right now")
+		return
+	}
 	if err != nil {
 		log.Printf("creating account: %v", err)
 		writeError(w, http.StatusInternalServerError, "could not create account")
@@ -502,6 +644,9 @@ func spaHandler(dir string) http.Handler {
 		// loading an old build that references since-deleted hashed asset files.
 		if os.IsNotExist(err) || (info != nil && info.IsDir()) {
 			w.Header().Set("Cache-Control", "no-cache")
+			// CSP belongs on the document, not on the JSON API or the assets —
+			// it governs what the page is allowed to load and connect to.
+			w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
 			http.ServeFile(w, r, filepath.Join(dir, "index.html"))
 			return
 		}
@@ -511,61 +656,6 @@ func spaHandler(dir string) http.Handler {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		fs.ServeHTTP(w, r)
-	})
-}
-
-// gzipResponseWriter compresses the response body on the way out. It defers
-// writing the Content-Length header (which no longer matches the compressed
-// size) to the underlying ResponseWriter.
-type gzipResponseWriter struct {
-	http.ResponseWriter
-	gz *gzip.Writer
-}
-
-func (w *gzipResponseWriter) WriteHeader(status int) {
-	w.Header().Del("Content-Length")
-	w.ResponseWriter.WriteHeader(status)
-}
-
-func (w *gzipResponseWriter) Write(b []byte) (int, error) {
-	return w.gz.Write(b)
-}
-
-var gzipPool = sync.Pool{New: func() any { return gzip.NewWriter(io.Discard) }}
-
-// withGzip compresses responses for clients that advertise gzip support. The
-// JS/CSS bundles and JSON API payloads are highly compressible (~4x), which is
-// the single biggest transfer-size win for the app.
-func withGzip(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
-			next.ServeHTTP(w, r)
-			return
-		}
-		gz := gzipPool.Get().(*gzip.Writer)
-		gz.Reset(w)
-		defer func() {
-			gz.Close()
-			gzipPool.Put(gz)
-		}()
-		w.Header().Set("Content-Encoding", "gzip")
-		w.Header().Add("Vary", "Accept-Encoding")
-		next.ServeHTTP(&gzipResponseWriter{ResponseWriter: w, gz: gz}, r)
-	})
-}
-
-// withCORS wraps a handler with permissive CORS headers so any frontend origin
-// can query the API during development.
-func withCORS(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		next.ServeHTTP(w, r)
 	})
 }
 

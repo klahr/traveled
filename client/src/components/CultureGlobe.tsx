@@ -2,6 +2,7 @@ import { memo, useEffect, useRef } from "react";
 import Globe, { type GlobeInstance } from "globe.gl";
 import type { Trip } from "../types";
 import { type CdTier, cdTier } from "../lib/cdColor";
+import { pointFor } from "../lib/countryPoints";
 import countriesGeo from "../assets/countries.geo.json";
 
 interface Props {
@@ -20,6 +21,28 @@ interface Feat {
 }
 
 const HEIGHT = 460;
+
+// polygonIsos is every country the bundled geometry can actually draw. Anything
+// in the data set but not in here gets a marker instead (see countryPoints.ts).
+const polygonIsos: ReadonlySet<string> = new Set(
+  (countriesGeo.features as { properties: { iso: string } }[]).map((f) => f.properties.iso),
+);
+
+// Marker geometry for countries with no polygon. Sized to read as a pin at world
+// scale without dominating the neighbouring polygons.
+const MARKER_RADIUS = 0.28;
+const MARKER_ALTITUDE = 0.045;
+const HOME_MARKER_ALTITUDE = 0.07;
+
+// A marker drawn in place of a missing polygon.
+interface Marker extends Record<string, unknown> {
+  code: string;
+  lat: number;
+  lng: number;
+  color: string;
+  altitude: number;
+  label: string;
+}
 
 // App accent colors (see index.css). Cultural distance runs teal → brass →
 // coral, matching the score formula and the rank arc. WebGL can't read the CSS
@@ -109,7 +132,16 @@ function CultureGlobe({ trips, home, homeName, theme, compare }: Props) {
       .showAtmosphere(true)
       .atmosphereAltitude(0.16)
       .polygonsData(countriesGeo.features as object[])
-      .polygonSideColor(() => "rgba(0, 0, 0, 0.15)");
+      .polygonSideColor(() => "rgba(0, 0, 0, 0.15)")
+      // Marker channel for countries the geometry can't draw. The accessors are
+      // registered once and read straight off the Marker objects, so refreshes
+      // only have to swap pointsData.
+      .pointLat((d: object) => (d as Marker).lat)
+      .pointLng((d: object) => (d as Marker).lng)
+      .pointColor((d: object) => (d as Marker).color)
+      .pointAltitude((d: object) => (d as Marker).altitude)
+      .pointRadius(MARKER_RADIUS)
+      .pointLabel((d: object) => (d as Marker).label);
     globeRef.current = world;
 
     world.renderer().setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
@@ -161,16 +193,41 @@ function CultureGlobe({ trips, home, homeName, theme, compare }: Props) {
     if (!world) return;
     const pal = THEME[theme];
 
-    const byIso = new Map<string, { cd: number; days: number; trips: number }>();
+    const byIso = new Map<string, { cd: number; days: number; trips: number; country: string }>();
     for (const t of trips) {
       const e = byIso.get(t.code);
       if (e) {
         e.days += t.days;
         e.trips += 1;
       } else {
-        byIso.set(t.code, { cd: t.cd, days: t.days, trips: 1 });
+        byIso.set(t.code, { cd: t.cd, days: t.days, trips: 1, country: t.country });
       }
     }
+
+    const { bg, fg, line } = pal.label;
+    const box = (inner: string) =>
+      `<div style="font-family:ui-sans-serif,system-ui;font-size:12px;padding:6px 9px;border-radius:8px;background:${bg};color:${fg};border:1px solid ${line};box-shadow:0 6px 20px -8px rgba(0,0,0,.6)">${inner}</div>`;
+
+    // Build a marker for each code that has no polygon but does need drawing.
+    // `color` and `label` are resolved by the caller, since they differ between
+    // distance mode and compare mode.
+    const pointsFor = (
+      codes: Iterable<string>,
+      color: (code: string) => string | null,
+      label: (code: string) => string,
+      altitude: (code: string) => number,
+    ): Marker[] => {
+      const out: Marker[] = [];
+      for (const code of codes) {
+        if (polygonIsos.has(code)) continue; // drawn as a polygon already
+        const at = pointFor(code);
+        if (!at) continue;
+        const c = color(code);
+        if (!c) continue;
+        out.push({ code, lat: at.lat, lng: at.lng, color: c, label: label(code), altitude: altitude(code) });
+      }
+      return out;
+    };
 
     const material = world.globeMaterial() as { color?: { set: (c: string) => void }; shininess?: number };
     material.color?.set(pal.globe);
@@ -193,6 +250,8 @@ function CultureGlobe({ trips, home, homeName, theme, compare }: Props) {
       };
       const memColor = (m: "both" | "a" | "b" | null): string | null =>
         m === "both" ? BOTH_COLOR : m === "a" ? ONLY_A_COLOR : m === "b" ? ONLY_B_COLOR : null;
+      const whoFor = (m: "both" | "a" | "b" | null): string =>
+        m === "both" ? "both" : m === "a" ? `only ${compare.labelA}` : `only ${compare.labelB}`;
 
       world
         .polygonCapColor((f: object) => memColor(membership(isoOf(f))) ?? pal.unvisitedCap)
@@ -202,15 +261,18 @@ function CultureGlobe({ trips, home, homeName, theme, compare }: Props) {
           const iso = isoOf(f);
           const m = membership(iso);
           if (!m) return "";
-          const { bg, fg, line } = pal.label;
-          const who =
-            m === "both"
-              ? `both`
-              : m === "a"
-                ? `only ${compare.labelA}`
-                : `only ${compare.labelB}`;
-          return `<div style="font-family:ui-sans-serif,system-ui;font-size:12px;padding:6px 9px;border-radius:8px;background:${bg};color:${fg};border:1px solid ${line};box-shadow:0 6px 20px -8px rgba(0,0,0,.6)"><strong>${iso}</strong> · ${who}</div>`;
+          return box(`<strong>${iso}</strong> · ${whoFor(m)}`);
         });
+
+      // Same membership colouring for the polygon-less countries.
+      world.pointsData(
+        pointsFor(
+          new Set([...aSet, ...bSet]),
+          (code) => memColor(membership(code)),
+          (code) => box(`<strong>${code}</strong> · ${whoFor(membership(code))}`),
+          () => MARKER_ALTITUDE,
+        ),
+      );
       return;
     }
 
@@ -234,16 +296,35 @@ function CultureGlobe({ trips, home, homeName, theme, compare }: Props) {
       })
       .polygonLabel((f: object) => {
         const iso = isoOf(f);
-        const { bg, fg, line } = pal.label;
-        const box = (inner: string) =>
-          `<div style="font-family:ui-sans-serif,system-ui;font-size:12px;padding:6px 9px;border-radius:8px;background:${bg};color:${fg};border:1px solid ${line};box-shadow:0 6px 20px -8px rgba(0,0,0,.6)">${inner}</div>`;
         if (iso === home) return box(`<strong>${homeName}</strong> · home`);
         const v = byIso.get(iso);
         if (!v) return "";
-        return box(
-          `<strong>${iso}</strong> · CD ${Math.round(v.cd)} · ${v.days}d · ${v.trips} trip${v.trips > 1 ? "s" : ""}`,
-        );
+        return box(tripLabel(v));
       });
+
+    // Markers for visited countries with no polygon, plus the home country when
+    // it is one of them (a Singaporean or Maltese user would otherwise get no
+    // home marker at all).
+    world.pointsData(
+      pointsFor(
+        new Set([...byIso.keys(), home]),
+        (code) => {
+          if (code === home) return pal.homeCap;
+          const v = byIso.get(code);
+          return v ? cdColor(v.cd, 0.95) : null;
+        },
+        (code) => {
+          if (code === home) return box(`<strong>${homeName}</strong> · home`);
+          const v = byIso.get(code);
+          return v ? box(tripLabel(v)) : "";
+        },
+        (code) => (code === home ? HOME_MARKER_ALTITUDE : MARKER_ALTITUDE),
+      ),
+    );
+
+    function tripLabel(v: { cd: number; days: number; trips: number; country: string }): string {
+      return `<strong>${v.country}</strong> · CD ${Math.round(v.cd)} · ${v.days}d · ${v.trips} trip${v.trips > 1 ? "s" : ""}`;
+    }
   }, [trips, home, homeName, theme, compare]);
 
   // Swing the camera to the home country when it changes.
@@ -251,7 +332,10 @@ function CultureGlobe({ trips, home, homeName, theme, compare }: Props) {
     const world = globeRef.current;
     if (!world) return;
     const feat = (countriesGeo.features as Feat[]).find((f) => f.properties.iso === home);
-    const center = feat ? geoCenter(feat.geometry) : null;
+    // Fall back to the marker coordinates when the home country has no polygon,
+    // so choosing e.g. Singapore still swings the camera instead of leaving it
+    // wherever it happened to be.
+    const center = (feat ? geoCenter(feat.geometry) : null) ?? pointFor(home);
     if (center) world.pointOfView({ lat: center.lat, lng: center.lng, altitude: 2.2 }, 900);
   }, [home]);
 

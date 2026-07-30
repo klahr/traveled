@@ -37,11 +37,14 @@ export function clampRegionFactor(f: unknown): number {
 // claiming its own breadth slot. Real country codes are already upper-case ISO
 // codes, so this is a no-op for legitimate data and only defuses codes crafted
 // (in a hand-edited store or an opaque share/compare blob) to split a single
-// country across many slots. When `validCodes` is supplied, codes outside that
-// set are dropped entirely — this rejects wholly fabricated codes, which the
-// country-membership check is the only guard against (the numeric clamps stop
-// value poisoning but say nothing about whether a code names a real country).
-export function migrateTrips(raw: unknown, validCodes?: ReadonlySet<string>): Trip[] {
+// country across many slots.
+//
+// It does NOT check that a code names a real country: this runs before the
+// country table has been fetched, so it has nothing to check against. That guard
+// is rebaseTrips, which every view now runs (see there). This function used to
+// take an optional `validCodes` set for the purpose, but no call site was ever in
+// a position to supply one, so it was dead weight that read like protection.
+export function migrateTrips(raw: unknown): Trip[] {
   if (!Array.isArray(raw)) return [];
   const out: Trip[] = [];
   for (const t of raw) {
@@ -50,7 +53,6 @@ export function migrateTrips(raw: unknown, validCodes?: ReadonlySet<string>): Tr
     if (typeof r.code !== "string" || typeof r.country !== "string") continue;
     const code = r.code.trim().toUpperCase();
     if (!code) continue;
-    if (validCodes && !validCodes.has(code)) continue;
     const regionFactor =
       typeof r.regionFactor === "number"
         ? clampRegionFactor(r.regionFactor)
@@ -258,6 +260,40 @@ export function totalKRI(trips: Trip[]): number {
   return scores.reduce((sum, s, i) => sum + s / Math.pow(i + 1, BREADTH_DAMPING), 0);
 }
 
+// A country's actual contribution to the KRI: its pooled score after the
+// breadth damping for its rank. These are the addends of totalKRI, so they sum
+// to it exactly — which is what makes them the honest number to show a user
+// asking "how much did this destination give me?".
+//
+// The undamped `score` is a country's standalone worth and is what the trip log
+// reports per entry. Mixing the two in one row is what the impact chart used to
+// do: it printed the undamped score beside a percentage computed from the damped
+// contribution, so a row could read "142.0" next to "38%" when 142/261 is 54%.
+// Anything presenting a share of the total should use `contribution` for the
+// value, the bar, and the percentage alike.
+export interface CountryContribution {
+  agg: CountryAgg;
+  // Breadth rank, 1-based: 1 is the highest-scoring country.
+  rank: number;
+  contribution: number;
+  // Fraction of the total KRI, 0..1. Zero when the total is zero.
+  share: number;
+}
+
+export function countryContributions(trips: Trip[]): CountryContribution[] {
+  const ranked = aggregateByCountry(trips).sort((a, b) => b.score - a.score);
+  const contributions = ranked.map(
+    (a, i) => a.score / Math.pow(i + 1, BREADTH_DAMPING),
+  );
+  const total = contributions.reduce((s, c) => s + c, 0);
+  return ranked.map((agg, i) => ({
+    agg,
+    rank: i + 1,
+    contribution: contributions[i],
+    share: total > 0 ? contributions[i] / total : 0,
+  }));
+}
+
 // A single trip's standalone score: what it would be worth on its own, using
 // only its own days. This makes per-trip values directly comparable (two 7-day
 // trips read the same regardless of what else was logged to their countries).
@@ -283,10 +319,19 @@ export interface Rank {
 // are driven mainly by *breadth* — reaching many distinct cultures — with depth
 // as a secondary lift. A single country, however deep, tops out at ~593 and so
 // cannot on its own climb past Seasoned Voyager; the higher tiers require genuine
-// breadth. As a rough guide against a Swedish home: Cultural Adventurer ~ a couple
-// of real long-haul trips, Seasoned Voyager ~ a handful of far countries, Global
+// breadth. As a rough guide against a Swedish home: Weekend Wanderer ~ a first
+// trip or two beyond the neighbourhood, Cultural Adventurer ~ a couple of real
+// long-haul trips, Seasoned Voyager ~ a handful of far countries, Global
 // Nomad ~ a dozen distant countries or deep multi-country travel, Cosmopolitan
 // Guru and Boundless Wayfarer ~ scores of countries across a very broad log.
+//
+// The sub-150 Weekend Wanderer tier exists so the *casual* traveler isn't
+// pinned in the bottom rung alongside someone who has logged nothing: a first
+// real trip beyond the neighbourhood, a short interrail, or a favourite country
+// revisited a few times all clear it (each ~75-120 from a Swedish home), while
+// a couple of city breaks close to home (~50) still read as Local Explorer.
+// It sits entirely below 150, so no threshold at or above Cultural Adventurer
+// moves and no existing user's rank drops.
 //
 // These thresholds are inherently home-relative. CD is measured from the user's
 // chosen home, and homes vary enormously in how culturally isolated they are —
@@ -304,6 +349,7 @@ export interface Rank {
 // lower every existing user's number for no gain on a personal score.
 export const RANKS: Rank[] = [
   { label: "Local Explorer", min: 0, blurb: "Close to home, senses tuned." },
+  { label: "Weekend Wanderer", min: 75, blurb: "First real stamps in the passport." },
   { label: "Cultural Adventurer", min: 150, blurb: "Venturing past the familiar." },
   { label: "Seasoned Voyager", min: 450, blurb: "Comfortable well beyond your borders." },
   { label: "Global Nomad", min: 850, blurb: "At ease across many worlds." },

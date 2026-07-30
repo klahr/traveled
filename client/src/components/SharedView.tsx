@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { fetchCountries } from "../api";
 import { compareUrl, extractShareToken, loadShared } from "../lib/account";
-import { totalKRI } from "../lib/kri";
+import { rebaseTrips, totalKRI } from "../lib/kri";
 import { DEFAULT_HOME, applyTheme, readTheme } from "../lib/storage";
 import type { Trip } from "../types";
 import ScoreArc from "./ScoreArc";
@@ -33,12 +33,34 @@ export default function SharedView({ token }: { token: string }) {
     loadShared(token)
       .then((state) => {
         if (cancelled) return;
-        setTrips(state.trips);
         setHome(state.home);
-        // Best-effort: resolve the home country's display name for the globe.
+        // Re-base onto the shared log's home, exactly as the dashboard and the
+        // compare view do. Two reasons this matters here and not just there:
+        //
+        //  - The blob is opaque to the server, so its CD values are whatever the
+        //    owner's browser last wrote. Displaying them unchanged meant a shared
+        //    log could show stale distances the owner no longer sees — and any
+        //    fabricated country code was scored as a real destination, each one
+        //    claiming its own breadth slot.
+        //  - The viewer should see the same numbers the owner does.
+        //
+        // On a failed fetch we fall back to the stored trips rather than showing
+        // an empty log; that path is display-only and can't be reached by anyone
+        // but the owner of the link.
         return fetchCountries(state.home)
-          .then((d) => !cancelled && setHomeName(d.homeName))
-          .catch(() => !cancelled && setHomeName(state.home));
+          .then((d) => {
+            if (cancelled) return;
+            setHomeName(d.homeName);
+            const cdByCode = new Map(
+              d.countries.map((c) => [c.code, { cd: c.cd, country: c.country }]),
+            );
+            setTrips(rebaseTrips(state.trips, cdByCode));
+          })
+          .catch(() => {
+            if (cancelled) return;
+            setHomeName(state.home);
+            setTrips(state.trips);
+          });
       })
       .catch((e: Error) => !cancelled && setError(e.message))
       .finally(() => !cancelled && setLoading(false));

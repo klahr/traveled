@@ -52,16 +52,152 @@ var ErrNotFound = errors.New("account not found")
 // guard against a client (or attacker with a valid code) filling the disk.
 const maxStateBytes = 256 * 1024
 
+// maxAccounts caps how many accounts may exist at once. Account creation is
+// unauthenticated by design, so beyond the per-IP rate limit (see ratelimit.go)
+// there is a hard ceiling: a distributed flood that outpaces the limiter still
+// cannot grow the store without bound. Generous relative to any plausible real
+// usage of a personal travel index.
+const maxAccounts = 100_000
+
+// ErrAtCapacity is returned by Create when maxAccounts is already reached.
+var ErrAtCapacity = errors.New("account store is at capacity")
+
+// emptyAccountTTL is how long an account that was minted but never written to
+// is kept. Creating an account is one request; actually saving trips is a
+// separate one that a scripted abuser never makes, so untouched accounts are
+// overwhelmingly junk. Accounts holding real state are NEVER pruned — losing
+// them is unrecoverable by design, so age alone is not grounds for deletion.
+const emptyAccountTTL = 30 * 24 * time.Hour
+
 type Store struct {
 	dir string
 	mu  sync.RWMutex
+	// accounts is the live account-file count, maintained under mu so Create
+	// can enforce maxAccounts without re-scanning the directory per request.
+	accounts int
 }
 
 func NewStore(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	return &Store{dir: dir}, nil
+	s := &Store{dir: dir}
+	n, err := s.countAccounts()
+	if err != nil {
+		return nil, err
+	}
+	s.accounts = n
+	return s, nil
+}
+
+// isAccountFile reports whether a directory entry is an account envelope, as
+// opposed to a share mapping or a leftover temp file.
+func isAccountFile(name string) bool {
+	return strings.HasSuffix(name, ".json") &&
+		!strings.HasPrefix(name, "share-") &&
+		isHex64(strings.TrimSuffix(name, ".json"))
+}
+
+func isShareFile(name string) bool {
+	return strings.HasPrefix(name, "share-") && strings.HasSuffix(name, ".json")
+}
+
+func (s *Store) countAccounts() (int, error) {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, e := range entries {
+		if !e.IsDir() && isAccountFile(e.Name()) {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// Accounts returns the current account count (for /api/health).
+func (s *Store) Accounts() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.accounts
+}
+
+// Prune deletes accounts that were minted but never written to and have aged
+// past emptyAccountTTL, then removes share mappings whose target account is
+// gone. Accounts with real saved state are left alone regardless of age.
+// Returns how many of each were removed.
+func (s *Store) Prune() (accounts, shares int, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return 0, 0, err
+	}
+
+	cutoff := nowMillis() - emptyAccountTTL.Milliseconds()
+	live := make(map[string]bool, len(entries))
+
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !isAccountFile(name) {
+			continue
+		}
+		hash := strings.TrimSuffix(name, ".json")
+		path := filepath.Join(s.dir, name)
+
+		raw, readErr := os.ReadFile(path)
+		if readErr != nil {
+			live[hash] = true // can't inspect it, so don't touch it
+			continue
+		}
+		var env Envelope
+		if json.Unmarshal(raw, &env) != nil {
+			live[hash] = true
+			continue
+		}
+		if isEmptyState(env.State) && env.UpdatedAt > 0 && env.UpdatedAt < cutoff {
+			if os.Remove(path) == nil {
+				accounts++
+				continue
+			}
+		}
+		live[hash] = true
+	}
+
+	// Second pass: a share pointing at a deleted (or never-existing) account is
+	// dead weight and would 404 anyway.
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !isShareFile(name) {
+			continue
+		}
+		path := filepath.Join(s.dir, name)
+		raw, readErr := os.ReadFile(path)
+		if readErr != nil {
+			continue
+		}
+		var m shareMapping
+		if json.Unmarshal(raw, &m) != nil || !isHex64(m.Account) || !live[m.Account] {
+			if os.Remove(path) == nil {
+				shares++
+			}
+		}
+	}
+
+	s.accounts = len(live)
+	return accounts, shares, nil
+}
+
+// isEmptyState reports whether a stored state blob carries no user data — the
+// shape Create writes and a client that never saved leaves behind.
+func isEmptyState(state json.RawMessage) bool {
+	switch strings.TrimSpace(string(state)) {
+	case "", "{}", "null":
+		return true
+	}
+	return false
 }
 
 // normalizeCode strips separators and upper-cases, so a code pasted with the
@@ -203,9 +339,13 @@ func (s *Store) Create() (string, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.accounts >= maxAccounts {
+		return "", ErrAtCapacity
+	}
 	if err := atomicWrite(s.path(code), env); err != nil {
 		return "", err
 	}
+	s.accounts++
 	return code, nil
 }
 
@@ -242,10 +382,49 @@ func (s *Store) Save(code string, state []byte) (int64, error) {
 	return now, nil
 }
 
+// atomicWrite writes data to path atomically and durably: temp file, fsync,
+// rename, then fsync the containing directory.
+//
+// The rename alone makes the swap atomic — a reader sees either the old file or
+// the new one, never a half-written mix. But without the fsyncs the *contents*
+// may still be in the page cache when the machine loses power, and the classic
+// outcome is a correctly-named, zero-length file: the rename is durable while
+// the data behind it is not. This is user data with no recovery path (the
+// recovery code is the only way in, by design), so the two extra syscalls are
+// worth it. On failure the temp file is cleaned up rather than left behind for
+// the pruner to puzzle over.
 func atomicWrite(path string, data []byte) error {
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+
+	// Persist the directory entry the rename created. Best-effort: the data is
+	// already safely on disk, and some filesystems don't support directory sync.
+	if dir, err := os.Open(filepath.Dir(path)); err == nil {
+		dir.Sync()
+		dir.Close()
+	}
+	return nil
 }

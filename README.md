@@ -66,7 +66,12 @@ explains each term in plain language.
 - Light/dark theme; trips persist locally in your browser (`localStorage`).
 - **Anonymous accounts** — save and sync progress across devices with a
   recovery code. No email, no password; the server stores no personal data.
-- Fully offline: no external CDNs, fonts, map tiles, or textures at runtime.
+- No map tiles, globe textures, or analytics — the world geometry is bundled and
+  the globe is drawn from it, so nothing about your trips leaves the browser
+  except what you explicitly save or share. The one remaining runtime request to
+  a third party is the web-font stylesheet in `index.html`
+  (`fonts.googleapis.com`); self-hosting those three families would remove it and
+  let the two font hosts come out of the Content-Security-Policy.
 
 ## Architecture
 
@@ -121,9 +126,45 @@ in `server/` — the country data is embedded, so the binary is self-contained
 | ------ | -------------------------- | ------------------------------------------------------- |
 | `GET`  | `/api/countries?home=SE`   | All countries with cultural distance relative to `home` (ISO 3166-1 alpha-2, default `SE`). |
 | `GET`  | `/api/health`              | Liveness check, country count, whether accounts are enabled. |
-| `POST` | `/api/account`             | Mint a new anonymous account; returns a `{ code }` recovery code. |
+| `POST` | `/api/account`             | Mint a new anonymous account; returns a `{ code }` recovery code. Rate limited. |
 | `GET`  | `/api/state`               | Load saved `{ home, trips }`. Requires `Authorization: Bearer <code>`. |
 | `PUT`  | `/api/state`               | Save `{ home, trips }`. Requires `Authorization: Bearer <code>`. |
+| `POST` | `/api/share`               | Mint a read-only share token. Requires the recovery code. Rate limited. |
+| `DELETE` | `/api/share?token=…`     | Revoke a share token. Requires the recovery code. |
+| `GET`  | `/api/shared/<token>`      | Read a shared log. No auth — the token *is* the read capability. |
+
+### Abuse limits
+
+Account and share creation are unauthenticated by design, which without limits
+makes them an open file-creation primitive. Three guards, none of which a real
+user will meet:
+
+- **Per-IP token bucket** (`server/ratelimit.go`) — 10/hour with a burst of 5 on
+  the minting endpoints, 1200/hour with a burst of 60 on state reads and writes.
+  Over the limit returns `429` with `Retry-After`. Behind a reverse proxy the key
+  comes from the *last* `X-Forwarded-For` entry, and only when the immediate peer
+  is loopback or private — otherwise a client could pick its own bucket and the
+  limit would be decorative.
+- **Hard ceiling** of `maxAccounts` (100 000) live accounts; beyond it minting
+  returns `503`.
+- **Daily prune** of accounts that were minted but never written to and are older
+  than 30 days, plus share tokens whose account is gone. Accounts holding real
+  trips are *never* pruned at any age — a recovery code is the only way back in,
+  so deleting one is unrecoverable.
+
+### Response headers
+
+`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` (share tokens
+live in a URL query string, so they must not leak via `Referer`),
+`X-Frame-Options: DENY`, and `Cross-Origin-Opener-Policy: same-origin` on every
+response. The HTML document also carries a Content-Security-Policy; the API and
+the hashed assets don't, since it governs what a *document* may load.
+
+`/api/countries` is immutable for the life of the binary, so its payload is
+marshalled once per home code and served with a strong `ETag` — a returning
+client revalidates for free instead of re-downloading ~23 KB. Responses are
+gzipped when the status allows a body and the content type benefits; the bundled
+`woff2` fonts are left alone, being compressed already.
 
 ## Saving progress (anonymous accounts)
 
@@ -157,19 +198,53 @@ changes just by being opened. The trade-offs, by design:
 | `PORT`              | server    | `8080`             | Listen port.                                        |
 | `STATIC_DIR`        | server    | `../client/dist`   | Directory of the built frontend to serve (API-only if absent/empty). |
 | `DATA_DIR`          | server    | `./data`           | Where anonymous-account state is stored. Accounts are disabled if it can't be created. |
+| `ALLOWED_ORIGIN`    | server    | *(unset)*          | Comma-separated origins granted cross-origin API access, or `*` for any. Unset sends no CORS headers — the default, and correct for both supported setups (single-origin production, and the Vite dev proxy). Only needed for a split deployment using `VITE_API_BASE`. |
 | `VITE_PROXY_TARGET` | client    | `http://localhost:8080` | Dev-server proxy target for `/api`.            |
 | `VITE_API_BASE`     | client    | `""`               | API base URL baked in at build time (for split deployments). |
 
 ## Data
 
-`cultural_dimensions.json` holds eight 0–100 dimension scores per country
+`server/cultural_dimensions.json` holds eight 0–100 dimension scores per country
 (power distance, individualism, masculinity, uncertainty avoidance, long-term
 orientation, indulgence, secular-rational values, and self-expression),
 compiled from Hofstede's cultural dimensions and the World Values Survey.
-Country names are the standard English (CLDR) names.
+Country names are the standard English (CLDR) names. It is embedded into the
+binary with `go:embed`, so it is the single canonical copy — don't add a second
+one elsewhere in the tree.
 
 > Note: the dimension values are approximations assembled for this project and
 > should be treated as illustrative, not authoritative research data.
+
+That caveat is about *precision*, not internal consistency. Two properties are
+enforced regardless of how the numbers were sourced (`server/dataset.go`):
+
+- **Well-formedness** — ISO-shaped codes, names present, every value in 0–100.
+  Violations are fatal at startup.
+- **Distinguishability** — no two countries may share an identical eight-value
+  vector. Identical vectors put two different countries at cultural distance
+  0.0 from each other, so picking one as home reports the other as "basically
+  home". That is not a precision caveat, it's a wrong answer.
+
+The data set ships with a known backlog of duplicate groups, listed in
+`knownDuplicateGroups`. It is a ratchet: `go test` fails if a group appears that
+isn't on the list, *and* fails if a listed group is fixed but left on it, so the
+backlog can only shrink. Resolving a group needs real per-country values —
+inventing numbers to break a tie would reproduce the exact problem the check
+exists to catch.
+
+## Tests
+
+```sh
+cd server && go test ./...     # data integrity, distance math, store, rate limits
+cd client && npm test          # scoring invariants (property-based), globe coverage
+```
+
+The scoring rules are the product, so the invariants they promise are asserted
+rather than left to comments: day pooling is invariant to how a country's visits
+are split, the total never falls when a trip is added (the reason
+`countryScore` takes a monotone envelope), a single country stays undamped, and
+no input from a hand-edited store or a shared blob can drive the index negative
+or non-finite. `deploy.sh` runs both suites before it builds.
 
 ## License
 

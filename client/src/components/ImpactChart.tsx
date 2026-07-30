@@ -1,35 +1,36 @@
 import { memo, useMemo } from "react";
 import type { Trip } from "../types";
-import { aggregateByCountry, BREADTH_DAMPING } from "../lib/kri";
+import { countryContributions } from "../lib/kri";
 
 // Horizontal bar chart ranking destinations by their contribution to the KRI.
 // Trips are pooled per country (so revisits and split trips read as one
-// destination) and sorted highest-impact first. Widths scale to the top
-// destination; the percentage is that destination's share of the whole KRI.
+// destination) and sorted highest-impact first.
+//
+// Every quantity on a row is the same one: the country's breadth-damped
+// contribution (see countryContributions). The value, the bar width and the
+// percentage therefore agree with each other, and the column sums to the KRI.
+// This row used to mix three bases — an undamped score as the number, that score
+// against the largest score for the bar, and the damped share as the percentage —
+// so a row could read "142.0" next to "38%" while 142/261 is 54%.
 function ImpactChart({ trips }: { trips: Trip[] }) {
   // Derived ranking is recomputed only when `trips` changes, not on every
   // parent re-render (e.g. sync-status flips higher up the tree).
-  const derived = useMemo(() => {
+  const rows = useMemo(() => {
     if (trips.length === 0) return null;
-    const dests = aggregateByCountry(trips).sort((a, b) => b.score - a.score);
-    const max = dests[0].score || 1;
-    // A country's real share of the KRI is its score damped by its breadth rank
-    // (1/√rank), not its raw score: the KRI is the breadth-dampened sum, so these
-    // damped contributions are what actually add up to it. Dividing raw scores by
-    // their plain sum would report shares of a number that isn't the KRI. `dests`
-    // is already sorted highest-first, so the array index is the breadth rank.
-    const contrib = dests.map((d, i) => d.score / Math.pow(i + 1, BREADTH_DAMPING));
-    const total = contrib.reduce((s, c) => s + c, 0) || 1;
-    return { dests, max, contrib, total };
+    const contributions = countryContributions(trips);
+    // Contributions are already sorted descending (score descending, damping
+    // decreasing in rank), so the first is the largest and scales the bars.
+    const max = contributions[0].contribution || 1;
+    return { contributions, max };
   }, [trips]);
 
-  if (!derived) return null;
-  const { dests, max, contrib, total } = derived;
+  if (!rows) return null;
+  const { contributions, max } = rows;
 
   return (
     <div className="space-y-3">
-      {dests.map((d, i) => {
-        const pct = Math.max(3, (d.score / max) * 100);
+      {contributions.map(({ agg: d, contribution, share }, i) => {
+        const pct = Math.max(3, (contribution / max) * 100);
         const isTop = i === 0;
         return (
           <div key={d.code} className="group">
@@ -51,10 +52,10 @@ function ImpactChart({ trips }: { trips: Trip[] }) {
               </span>
               <span className="flex shrink-0 items-baseline gap-2">
                 <span className="mono text-xs text-[var(--text-dim)]">
-                  {Math.round((contrib[i] / total) * 100)}%
+                  {Math.round(share * 100)}%
                 </span>
                 <span className="mono font-bold" style={{ color: isTop ? "var(--color-brass-soft)" : "var(--text)" }}>
-                  {d.score.toFixed(1)}
+                  {contribution.toFixed(1)}
                 </span>
               </span>
             </div>

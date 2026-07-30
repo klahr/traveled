@@ -431,8 +431,9 @@ export default function App() {
               </div>
               <p className="mb-5 text-sm text-[var(--text-dim)]">
                 Which destinations stretched your cultural range the most —
-                trips are pooled by country, and the percentage is each one's
-                share of your total KRI.
+                trips are pooled by country, and each figure is that
+                destination's actual contribution to your KRI, so the column
+                adds up to your score.
               </p>
               <ImpactChart trips={trips} />
             </section>

@@ -125,6 +125,21 @@ export default function CompareView({ tokens }: { tokens: string[] }) {
     return { both, onlyA, onlyB };
   }, [sides]);
 
+  // Stable object identity so the globe's (expensive) recolor effect only runs
+  // when the membership sets actually change, not on every parent re-render.
+  //
+  // This must sit ABOVE the early returns below. It used to live just before the
+  // final `return`, which meant the first render (loading, returning early) ran
+  // one fewer hook than the render after the fetch resolved — React counted more
+  // hooks than the previous render and threw #310, so the comparison never
+  // displayed at all. Hooks cannot be called conditionally, so the null guard has
+  // to be inside the memo rather than around it.
+  const compare = useMemo(() => {
+    if (!sides) return null;
+    const [a, b] = sides;
+    return { aCodes: a.codes, bCodes: b.codes, labelA: a.label, labelB: b.label };
+  }, [sides]);
+
   const ownPath = location.pathname;
 
   if (loading) {
@@ -134,7 +149,7 @@ export default function CompareView({ tokens }: { tokens: string[] }) {
       </div>
     );
   }
-  if (error || !sides || !venn) {
+  if (error || !sides || !venn || !compare) {
     return (
       <div className="mx-auto grid min-h-[60vh] max-w-6xl place-items-center px-4 text-center">
         <div>
@@ -150,12 +165,6 @@ export default function CompareView({ tokens }: { tokens: string[] }) {
   const lead = a.kri - b.kri;
   const leader = lead === 0 ? null : lead > 0 ? a : b;
   const nameCountry = (code: string) => a.countries.get(code) ?? b.countries.get(code) ?? code;
-  // Stable object identity so the globe's (expensive) recolor effect only runs
-  // when the membership sets actually change, not on every parent re-render.
-  const compare = useMemo(
-    () => ({ aCodes: a.codes, bCodes: b.codes, labelA: a.label, labelB: b.label }),
-    [a.codes, b.codes, a.label, b.label],
-  );
 
   return (
     <div className="relative z-10 mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">

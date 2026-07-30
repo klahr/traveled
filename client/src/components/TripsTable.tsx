@@ -103,8 +103,9 @@ function TripsTable({ trips, onDelete, onEdit, editingId, readOnly = false }: Pr
         </tbody>
       </table>
       <p className="mt-3 text-xs text-[var(--text-dim)]">
-        KRI+ is each trip&rsquo;s standalone score. Revisits are pooled per country
-        in Trip impact, so those totals come out lower than these rows added up.
+        KRI+ is each trip&rsquo;s standalone score — what it would be worth on its
+        own. Trip impact instead pools revisits per country and applies the
+        breadth weighting, so its figures are smaller and add up to your KRI.
       </p>
 
       {!readOnly && (
