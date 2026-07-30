@@ -61,15 +61,30 @@
   border-color: var(--line);
 }
 
-html {
-  scroll-behavior: smooth;
-}
-
 body {
   margin: 0;
   min-height: 100vh;
   font-family: var(--font-sans);
   color: var(--text);
+  background: var(--bg);
+}
+
+/* The two atmosphere washes and the dusk gradient. These used to live on `body`
+   with `background-attachment: fixed`, which makes the browser re-paint the
+   whole viewport background on every scroll frame (a fixed attachment can't be
+   scrolled by the compositor). Painting them into their own fixed, GPU-promoted
+   layer is visually identical — gradient positions are still resolved against
+   the viewport — but the layer is painted once and merely re-composited while
+   scrolling.
+
+   ::after sits at z-index -1, so it paints above the propagated body background
+   and below both the graticule (z-index 0) and the app content (z-index 10). */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background:
     radial-gradient(
       1200px 700px at 80% -10%,
@@ -82,10 +97,12 @@ body {
       transparent 55%
     ),
     linear-gradient(180deg, var(--bg-grad-1), var(--bg-grad-2));
-  background-attachment: fixed;
+  transform: translateZ(0);
 }
 
-/* Faint graticule (map grid) overlay — the atlas signature texture. */
+/* Faint graticule (map grid) overlay — the atlas signature texture. The masked
+   grid is expensive to rasterize, so it too is promoted to its own layer:
+   static content, painted once, composited from then on. */
 body::before {
   content: "";
   position: fixed;
@@ -106,6 +123,7 @@ body::before {
     );
   background-size: 64px 64px;
   mask-image: radial-gradient(circle at 50% 30%, black, transparent 90%);
+  transform: translateZ(0);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -129,12 +147,19 @@ body::before {
   }
 }
 
-/* Utility surface classes tied to the token system. */
+/* Utility surface classes tied to the token system.
+
+   No backdrop-filter here, deliberately. Every panel on the page carried
+   `blur(6px)`, and a backdrop blur is re-computed whenever the pixels behind the
+   element change — i.e. on every scroll frame for every panel, and on every
+   animation frame for the panel wrapping the (continuously rotating) globe
+   canvas. That was the dominant cost of scrolling this page. The panel surface
+   is 92% opaque over a smooth gradient, so blurring the remaining 8% was doing
+   almost nothing visible for it. */
 .panel {
   background: color-mix(in oklab, var(--surface) 92%, transparent);
   border: 1px solid var(--line);
   border-radius: 1rem;
-  backdrop-filter: blur(6px);
 }
 
 .eyebrow {

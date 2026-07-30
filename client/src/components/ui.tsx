@@ -15,6 +15,39 @@ export function GlobeFallback() {
   );
 }
 
+// ExpandToggle is the dashed "show more / show less" control under a truncated
+// list. Long lists are collapsed by default so the page stays short and cheap to
+// lay out; this is the one control that reveals the rest, shared by the trip
+// impact chart and the travel log so both read and behave identically.
+export function ExpandToggle({
+  expanded,
+  onToggle,
+  showLabel,
+  hideLabel,
+  controls,
+  className = "",
+}: {
+  expanded: boolean;
+  onToggle: () => void;
+  showLabel: string;
+  hideLabel: string;
+  // Id of the element this button reveals, so screen readers can follow it.
+  controls: string;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={expanded}
+      aria-controls={controls}
+      className={`mono w-full rounded-xl border border-dashed py-2 text-xs text-[var(--text-dim)] transition-colors hover:border-[var(--color-brass)] hover:text-[var(--color-brass)] ${className}`}
+    >
+      {expanded ? hideLabel : showLabel}
+    </button>
+  );
+}
+
 // ChartYourOwnLink is the brass "Chart your own →" call-to-action that sends a
 // visitor from a read-only / compare view to a fresh, editable app. `className`
 // appends layout tweaks (e.g. header alignment) onto the shared button styling.

@@ -62,7 +62,9 @@ explains each term in plain language.
 - **Interactive 3D globe** (globe.gl) that colorizes visited countries on a
   teal → brass → coral cultural-distance gradient, with a distinct home marker.
 - Trip-impact chart (countries ranked by share of your KRI) and a travel log
-  with per-trip standalone scores.
+  with per-trip standalone scores. Both collapse by default — the chart to its
+  top 10 destinations, the log to a single "show the log" toggle — so a large
+  history doesn't turn the dashboard into an endless page.
 - Light/dark theme; trips persist locally in your browser (`localStorage`).
 - **Anonymous accounts** — save and sync progress across devices with a
   recovery code. No email, no password; the server stores no personal data.
