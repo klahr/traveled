@@ -118,56 +118,34 @@ export default function SharedView({ token }: { token: string }) {
         <ChartYourOwnLink href={ownPath} className="mt-2 shrink-0" />
       </header>
 
-      {/* Compare entry */}
-      <section className="panel rise mb-6 flex flex-wrap items-center gap-3 p-4">
-        <a
-          href={compareUrl([token])}
-          className="rounded-xl border px-3 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--color-brass)]"
+      <main>
+        {/* At a glance: the score leads, the globe illustrates it. Stats wait for
+            a non-empty log, as on the dashboard. */}
+        <div
+          className={`mb-6 grid grid-cols-1 gap-6 ${trips.length > 0 ? "lg:grid-cols-[340px_1fr]" : ""}`}
         >
-          Compare with my log →
-        </a>
-        <span className="text-xs text-[var(--text-dim)]">or</span>
-        <form
-          className="flex flex-1 flex-wrap items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const other = extractShareToken(otherLink);
-            if (other) location.assign(compareUrl([token, other]));
-          }}
-        >
-          <input
-            value={otherLink}
-            onChange={(e) => setOtherLink(e.target.value)}
-            placeholder="paste another share link…"
-            className="mono min-w-[180px] flex-1 rounded-xl border bg-transparent px-3 py-2 text-xs text-[var(--heading)] outline-none focus:border-[var(--color-brass)]"
-            style={{ background: "var(--surface-2)" }}
-          />
-          <button
-            type="submit"
-            disabled={!otherLink.trim()}
-            className="rounded-xl border px-3 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--color-brass)] disabled:opacity-50"
-          >
-            Compare two links
-          </button>
-        </form>
-      </section>
-
-      <section className="panel rise mb-6 overflow-hidden p-6">
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="heading text-lg font-semibold text-[var(--heading)]">Cultural globe</h2>
-          <span className="eyebrow">colored by cultural distance</span>
-        </div>
-        <Suspense fallback={<GlobeFallback />}>
-          <CultureGlobe trips={trips} home={home} homeName={homeName || home} theme={theme} />
-        </Suspense>
-      </section>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_340px]">
-        <main className="space-y-6">
-          <section className="rise">
-            <StatsPanel trips={trips} />
+          <section className="panel rise p-6">
+            <h2 className="eyebrow mb-4">Standing</h2>
+            <ScoreArc kri={kri} />
           </section>
+          {trips.length > 0 && (
+            <div className="rise lg:self-center">
+              <StatsPanel trips={trips} />
+            </div>
+          )}
+        </div>
 
+        <section className="panel rise mb-6 overflow-hidden p-6">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="heading text-lg font-semibold text-[var(--heading)]">Cultural globe</h2>
+            <span className="eyebrow">colored by cultural distance</span>
+          </div>
+          <Suspense fallback={<GlobeFallback />}>
+            <CultureGlobe trips={trips} home={home} homeName={homeName || home} theme={theme} />
+          </Suspense>
+        </section>
+
+        <div className="space-y-6">
           <section className="panel rise p-6">
             <div className="mb-4 flex items-center justify-between">
               <h2 className="heading text-lg font-semibold text-[var(--heading)]">Travel log</h2>
@@ -184,15 +162,46 @@ export default function SharedView({ token }: { token: string }) {
               <ImpactChart trips={trips} />
             </section>
           )}
-        </main>
+        </div>
 
-        <aside>
-          <section className="panel rise p-6">
-            <div className="eyebrow mb-4">Standing</div>
-            <ScoreArc kri={kri} />
-          </section>
-        </aside>
-      </div>
+        {/* Compare entry, at the foot: it's an action to take after reading the
+            log, and it navigates away from this page. */}
+        <section className="panel rise mt-6 p-6">
+          <h2 className="eyebrow mb-4">Compare</h2>
+          <div className="flex max-w-2xl flex-wrap items-center gap-3">
+            <a
+              href={compareUrl([token])}
+              className="rounded-xl border px-3 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--color-brass)]"
+            >
+              Compare with my log →
+            </a>
+            <span className="text-xs text-[var(--text-dim)]">or</span>
+            <form
+              className="flex flex-1 flex-wrap items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const other = extractShareToken(otherLink);
+                if (other) location.assign(compareUrl([token, other]));
+              }}
+            >
+              <input
+                value={otherLink}
+                onChange={(e) => setOtherLink(e.target.value)}
+                placeholder="paste another share link…"
+                className="mono min-w-[180px] flex-1 rounded-xl border bg-transparent px-3 py-2 text-xs text-[var(--heading)] outline-none focus:border-[var(--color-brass)]"
+                style={{ background: "var(--surface-2)" }}
+              />
+              <button
+                type="submit"
+                disabled={!otherLink.trim()}
+                className="rounded-xl border px-3 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:border-[var(--color-brass)] disabled:opacity-50"
+              >
+                Compare two links
+              </button>
+            </form>
+          </div>
+        </section>
+      </main>
     </div>
   );
 }

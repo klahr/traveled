@@ -35,7 +35,7 @@ function TripsTable({ trips, onDelete, onEdit, editingId, readOnly = false }: Pr
         <p className="mt-1 max-w-xs text-sm text-[var(--text-dim)]">
           {readOnly
             ? "This traveler hasn't logged any trips yet."
-            : "Add a destination on the left to start charting how far you've ventured from home across the world's cultural map."}
+            : "Add a destination above to start charting how far you've ventured from home across the world's cultural map."}
         </p>
       </div>
     );
@@ -119,10 +119,12 @@ function TripsTable({ trips, onDelete, onEdit, editingId, readOnly = false }: Pr
         </div>
       )}
 
+      {/* The label carries no entry count: the panel header beside this button
+          already has it, and one label per job reads cleaner than two. */}
       <ExpandToggle
         expanded={expanded}
         onToggle={() => setExpanded((v) => !v)}
-        showLabel={`Show the log · ${trips.length} ${trips.length === 1 ? "entry" : "entries"}`}
+        showLabel="Show the log"
         hideLabel="Hide the log"
         controls={bodyId}
         className={expanded ? "mt-4" : ""}

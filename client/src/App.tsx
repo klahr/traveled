@@ -279,6 +279,33 @@ export default function App() {
 
   const kri = useMemo(() => totalKRI(trips), [trips]);
 
+  const hasTrips = trips.length > 0;
+
+  // The trip form has two homes, and which one it takes says what the page is
+  // for at that moment. With a log to read it's the left rail of the dashboard,
+  // below the globe. With an empty log it moves up beside the score, above the
+  // globe: on a first visit the only useful thing here is logging a trip, and it
+  // has no business being two screens down. Declared once and placed below, so
+  // the two positions can't drift apart.
+  const logTripPanel = (
+    <section ref={formRef} className="panel rise p-6 lg:self-start">
+      <h2 className="heading mb-5 text-lg font-semibold text-[var(--heading)]">
+        {editingTrip ? "Edit trip" : "Log a trip"}
+      </h2>
+      {loading ? (
+        <p className="mono text-sm text-[var(--text-dim)]">Loading countries…</p>
+      ) : (
+        <TripForm
+          countries={countries}
+          onAdd={addTrip}
+          editing={editingTrip}
+          onUpdate={updateTrip}
+          onCancelEdit={() => setEditingId(null)}
+        />
+      )}
+    </section>
+  );
+
   return (
     <div className="relative z-10 mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
       {/* ── Masthead ─────────────────────────────────────────── */}
@@ -333,63 +360,108 @@ export default function App() {
         </div>
       )}
 
-      {/* ── Cultural globe ───────────────────────────────────── */}
-      <section className="panel rise mb-6 overflow-hidden p-6">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="heading text-lg font-semibold text-[var(--heading)]">
-            Your cultural globe
-          </h2>
-          <div className="flex items-center gap-3 text-xs text-[var(--text-dim)]">
-            <span className="eyebrow">cultural distance</span>
-            <span className="flex items-center gap-1.5">
-              <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: "var(--color-teal)" }} /> near
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: "var(--color-brass)" }} /> mid
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: "var(--color-coral)" }} /> far
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="inline-block h-2.5 w-2.5 rounded-full ring-1 ring-[var(--color-brass)]" style={{ background: "var(--heading)" }} /> {homeName}
-            </span>
-          </div>
-        </div>
-        <Suspense fallback={<GlobeFallback />}>
-          <CultureGlobe trips={trips} home={home} homeName={homeName} theme={theme} />
-        </Suspense>
-      </section>
+      <main>
+        {/* ── At a glance ──────────────────────────────────────── */}
+        {/* The KRI is the headline of the whole page, so it leads — above the
+            globe, which illustrates it. The compare view already opens on its two
+            score arcs; this puts the dashboard on the same footing.
 
-      {/* ── Main grid ────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[380px_1fr]">
-        {/* Left column: log a trip. On mobile the sidebar uses `contents` so its
-            sections drop into the single parent column directly — letting the
-            Progress (save/share) section be ordered last, below the dashboard. */}
-        <aside className="contents lg:flex lg:flex-col lg:gap-6">
-          <section ref={formRef} className="panel rise p-6">
-            <h2 className="heading mb-5 text-lg font-semibold text-[var(--heading)]">
-              {editingTrip ? "Edit trip" : "Log a trip"}
-            </h2>
-            {loading ? (
-              <p className="mono text-sm text-[var(--text-dim)]">Loading countries…</p>
-            ) : (
-              <TripForm
-                countries={countries}
-                onAdd={addTrip}
-                editing={editingTrip}
-                onUpdate={updateTrip}
-                onCancelEdit={() => setEditingId(null)}
-              />
-            )}
-          </section>
-
+            Beside the score: the summary stats, or — before there's anything to
+            summarise — the trip form. Four tiles all reading zero tell a first
+            visitor nothing, and the arc alone would leave the row half empty. */}
+        <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-[380px_1fr]">
           <section className="panel rise p-6">
-            <div className="eyebrow mb-4">Standing</div>
+            <h2 className="eyebrow mb-4">Standing</h2>
             <ScoreArc kri={kri} />
           </section>
 
-          <section className="panel rise order-last p-6 lg:order-none">
-            <div className="eyebrow mb-4">Progress</div>
+          {hasTrips ? (
+            /* Centered in its cell: two rows of tiles are still shorter than the
+               arc, and stretching them to its height would leave them hollow. */
+            <div className="rise lg:self-center">
+              <StatsPanel trips={trips} />
+            </div>
+          ) : (
+            logTripPanel
+          )}
+        </div>
+
+        {/* ── Cultural globe ───────────────────────────────────── */}
+        <section className="panel rise mb-6 overflow-hidden p-6">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="heading text-lg font-semibold text-[var(--heading)]">
+              Your cultural globe
+            </h2>
+            <div className="flex items-center gap-3 text-xs text-[var(--text-dim)]">
+              <span className="eyebrow">cultural distance</span>
+              <span className="flex items-center gap-1.5">
+                <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: "var(--color-teal)" }} /> near
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: "var(--color-brass)" }} /> mid
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: "var(--color-coral)" }} /> far
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="inline-block h-2.5 w-2.5 rounded-full ring-1 ring-[var(--color-brass)]" style={{ background: "var(--heading)" }} /> {homeName}
+              </span>
+            </div>
+          </div>
+          <Suspense fallback={<GlobeFallback />}>
+            <CultureGlobe trips={trips} home={home} homeName={homeName} theme={theme} />
+          </Suspense>
+        </section>
+
+        {/* ── Main grid ────────────────────────────────────────── */}
+        {/* Two columns once there's a log to read — form on the left, log and
+            charts on the right. Until then the form is up in the row above and
+            this drops to one column, holding just the empty logbook card. */}
+        <div className={`grid grid-cols-1 gap-6 ${hasTrips ? "lg:grid-cols-[380px_1fr]" : ""}`}>
+          {hasTrips && logTripPanel}
+
+          {/* Right column: dashboard */}
+          <div className="space-y-6">
+            <section className="panel rise p-6">
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="heading text-lg font-semibold text-[var(--heading)]">
+                  Travel log
+                </h2>
+                <span className="mono text-xs text-[var(--text-dim)]">
+                  {trips.length} {trips.length === 1 ? "entry" : "entries"}
+                </span>
+              </div>
+              <TripsTable trips={trips} onDelete={deleteTrip} onEdit={startEdit} editingId={editingId} />
+            </section>
+
+            {hasTrips && (
+              <section className="panel rise p-6">
+                <div className="mb-1 flex items-baseline justify-between">
+                  <h2 className="heading text-lg font-semibold text-[var(--heading)]">
+                    Trip impact
+                  </h2>
+                  <span className="eyebrow">score contribution</span>
+                </div>
+                <p className="mb-5 text-sm text-[var(--text-dim)]">
+                  Which destinations stretched your cultural range the most —
+                  trips are pooled by country, and each figure is that
+                  destination's actual contribution to your KRI, so the column
+                  adds up to your score.
+                </p>
+                <ImpactChart trips={trips} />
+              </section>
+            )}
+          </div>
+        </div>
+
+        {/* ── Saving, sharing, comparing ───────────────────────── */}
+        {/* Plumbing rather than dashboard: it belongs after the log and the charts,
+            not beside them. (It was already ordered last on mobile — this gives
+            desktop the same reading order.) The inner cap keeps the recovery code
+            and the two link fields at a readable measure in a full-width panel. */}
+        <section className="panel rise mt-6 p-6">
+          <h2 className="eyebrow mb-4">Progress</h2>
+          <div className="max-w-2xl">
             <AccountPanel
               code={code}
               syncStatus={syncStatus}
@@ -400,49 +472,12 @@ export default function App() {
               onCreateShare={handleCreateShare}
               onStopShare={handleStopShare}
             />
-          </section>
-        </aside>
-
-        {/* Right column: dashboard */}
-        <main className="space-y-6">
-          <section className="rise">
-            <StatsPanel trips={trips} />
-          </section>
-
-          <section className="panel rise p-6">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="heading text-lg font-semibold text-[var(--heading)]">
-                Travel log
-              </h2>
-              <span className="mono text-xs text-[var(--text-dim)]">
-                {trips.length} {trips.length === 1 ? "entry" : "entries"}
-              </span>
-            </div>
-            <TripsTable trips={trips} onDelete={deleteTrip} onEdit={startEdit} editingId={editingId} />
-          </section>
-
-          {trips.length > 0 && (
-            <section className="panel rise p-6">
-              <div className="mb-1 flex items-baseline justify-between">
-                <h2 className="heading text-lg font-semibold text-[var(--heading)]">
-                  Trip impact
-                </h2>
-                <span className="eyebrow">score contribution</span>
-              </div>
-              <p className="mb-5 text-sm text-[var(--text-dim)]">
-                Which destinations stretched your cultural range the most —
-                trips are pooled by country, and each figure is that
-                destination's actual contribution to your KRI, so the column
-                adds up to your score.
-              </p>
-              <ImpactChart trips={trips} />
-            </section>
-          )}
-        </main>
-      </div>
+          </div>
+        </section>
+      </main>
 
       <footer className="mt-12 border-t pt-8">
-        <div className="eyebrow mb-3">How the score works</div>
+        <h2 className="eyebrow mb-3">How the score works</h2>
 
         <div className="mb-6 space-y-3 overflow-x-auto text-[var(--heading)]">
           <Formula
@@ -487,7 +522,7 @@ export default function App() {
         </p>
 
         <div className="mt-8 max-w-3xl border-t pt-8">
-          <div className="eyebrow mb-3">How cultural distance is measured</div>
+          <h2 className="eyebrow mb-3">How cultural distance is measured</h2>
           <div className="mb-4 overflow-x-auto text-[var(--heading)]">
             <Formula
               tex={String.raw`\textcolor{#4fb0a5}{\text{CD}} = \frac{\sqrt{\sum_{i=1}^{8}\left(h_i - c_i\right)^2}}{d_{\max}} \times 100`}

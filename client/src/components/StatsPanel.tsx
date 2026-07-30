@@ -15,8 +15,12 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
 function StatsPanel({ trips }: { trips: Trip[] }) {
   const { totalDays, avgCD, furthest, countries } = useMemo(() => tripStats(trips), [trips]);
 
+  // 2×2 at every width. Both callers place this beside the score arc, which is
+  // roughly twice as tall as a single row of tiles — a 4-up row left a band of
+  // dead space next to it, and squeezed labels like "Avg. cultural distance"
+  // onto three lines. Two rows of wider tiles read better and balance the arc.
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3">
       <Stat
         label="Countries visited"
         value={countries.toString()}
