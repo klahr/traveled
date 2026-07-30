@@ -281,6 +281,20 @@ export default function App() {
 
   const hasTrips = trips.length > 0;
 
+  // Destinations offered by the trip form: everywhere but home. Home sits at
+  // cultural distance 0 from itself, so logging it can only ever score 0 — a row
+  // that reads as a bug rather than a trip. The home picker in the masthead
+  // still gets the full list (it has to, to display the current selection).
+  //
+  // One exception: a trip that names the current home stays selectable while
+  // it's open for editing. That happens when you log a country and later make it
+  // your home, and dropping it from the list would blank the destination field
+  // mid-edit.
+  const destinations = useMemo(
+    () => countries.filter((c) => c.code !== home || c.code === editingTrip?.code),
+    [countries, home, editingTrip],
+  );
+
   // The trip form has two homes, and which one it takes says what the page is
   // for at that moment. With a log to read it's the left rail of the dashboard,
   // below the globe. With an empty log it moves up beside the score, above the
@@ -296,7 +310,7 @@ export default function App() {
         <p className="mono text-sm text-[var(--text-dim)]">Loading countries…</p>
       ) : (
         <TripForm
-          countries={countries}
+          countries={destinations}
           onAdd={addTrip}
           editing={editingTrip}
           onUpdate={updateTrip}

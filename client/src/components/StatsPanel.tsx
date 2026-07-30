@@ -21,8 +21,14 @@ function StatsPanel({ trips }: { trips: Trip[] }) {
   // onto three lines. Two rows of wider tiles read better and balance the arc.
   return (
     <div className="grid grid-cols-2 gap-3">
+      {/* Home is not counted, and the label says "traveled to" rather than
+          "visited" so it doesn't imply otherwise. Every figure in this row is
+          about travel away from home — days abroad, average distance, furthest
+          reach — and home sits at cultural distance 0 by definition, so folding
+          it in would make this the one tile measuring something else, and would
+          put the count one ahead of the bars in Trip impact. */}
       <Stat
-        label="Countries visited"
+        label="Countries traveled to"
         value={countries.toString()}
         sub={countries === 1 ? "unique destination" : "unique destinations"}
       />
