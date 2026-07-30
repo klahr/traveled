@@ -505,7 +505,7 @@ export default function App() {
         <div className="grid max-w-3xl grid-cols-1 gap-x-8 gap-y-4 text-sm text-[var(--text-dim)] sm:grid-cols-3">
           <p>
             <span className="mono font-bold" style={{ color: "var(--color-teal)" }}>CD</span>{" "}
-            is how <em>culturally</em> far the place is from home — not miles, but
+            is how <em>culturally</em> far the place is from home — not kilometers, but
             differences in things like how people handle rules, family, and risk.
             0 means &ldquo;basically home,&rdquo; 100 means &ldquo;about as different as Earth gets.&rdquo;
           </p>
