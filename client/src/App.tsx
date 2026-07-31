@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { fetchCountries } from "./api";
 import type { Country, Trip } from "./types";
 import { rebaseTrips, totalKRI } from "./lib/kri";
+import { cdScale } from "./lib/cdColor";
 import {
   type Theme,
   applyTheme,
@@ -279,6 +280,15 @@ export default function App() {
 
   const kri = useMemo(() => totalKRI(trips), [trips]);
 
+  // Where near/mid/far sit for this home, and the spread of distances they were
+  // cut from. Derived from the freshly fetched country list, so it re-bases with
+  // the home the same way the trips do; the globe, the destination picker and
+  // the log's CD badges all share it, so their colors can't disagree.
+  const scale = useMemo(
+    () => cdScale(countries.map((c) => c.cd), homeName),
+    [countries, homeName],
+  );
+
   const hasTrips = trips.length > 0;
 
   // Destinations offered by the trip form: everywhere but home. Home sits at
@@ -311,6 +321,7 @@ export default function App() {
       ) : (
         <TripForm
           countries={destinations}
+          scale={scale}
           onAdd={addTrip}
           editing={editingTrip}
           onUpdate={updateTrip}
@@ -334,8 +345,8 @@ export default function App() {
             have you <span style={{ color: "var(--color-brass)" }}>traveled</span>?
           </h1>
           <p className="mt-3 max-w-md text-sm text-[var(--text-dim)]">
-            Cultural distance isn't measured in kilometers. Log your trips and
-            chart how far you've ventured across the world's cultural map — from{" "}
+            Cultural distance isn’t measured in kilometers. Log your trips and
+            chart how far you’ve ventured across the world’s cultural map — from{" "}
             <span className="text-[var(--text)]">{homeName}</span>.
           </p>
         </div>
@@ -369,7 +380,7 @@ export default function App() {
           className="mb-6 rounded-xl border p-4 text-sm"
           style={{ borderColor: "var(--color-coral)", color: "var(--color-coral)", background: "color-mix(in oklab, var(--color-coral) 12%, transparent)" }}
         >
-          Couldn't reach the culture server: {error}. Is the Go backend running
+          Couldn’t reach the culture server: {error}. Is the Go backend running
           on port 8080?
         </div>
       )}
@@ -407,14 +418,19 @@ export default function App() {
               Your cultural globe
             </h2>
             <div className="flex items-center gap-3 text-xs text-[var(--text-dim)]">
-              <span className="eyebrow">cultural distance</span>
-              <span className="flex items-center gap-1.5">
+              {/* The three bands are cut from this home's own spread of
+                  distances, so the CD ranges behind them move with the home
+                  picker. They're in the tooltips rather than the legend itself:
+                  the colors are the useful part at a glance, and three numeric
+                  ranges would crowd a row that already carries four items. */}
+              <span className="eyebrow">cultural distance from {homeName}</span>
+              <span className="flex items-center gap-1.5" title={`CD under ${Math.round(scale.nearMax)}`}>
                 <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: "var(--color-teal)" }} /> near
               </span>
-              <span className="flex items-center gap-1.5">
+              <span className="flex items-center gap-1.5" title={`CD ${Math.round(scale.nearMax)}–${Math.round(scale.midMax)}`}>
                 <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: "var(--color-brass)" }} /> mid
               </span>
-              <span className="flex items-center gap-1.5">
+              <span className="flex items-center gap-1.5" title={`CD over ${Math.round(scale.midMax)}`}>
                 <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: "var(--color-coral)" }} /> far
               </span>
               <span className="flex items-center gap-1.5">
@@ -423,7 +439,7 @@ export default function App() {
             </div>
           </div>
           <Suspense fallback={<GlobeFallback />}>
-            <CultureGlobe trips={trips} home={home} homeName={homeName} theme={theme} />
+            <CultureGlobe trips={trips} home={home} homeName={homeName} theme={theme} scale={scale} />
           </Suspense>
         </section>
 
@@ -445,7 +461,7 @@ export default function App() {
                   {trips.length} {trips.length === 1 ? "entry" : "entries"}
                 </span>
               </div>
-              <TripsTable trips={trips} onDelete={deleteTrip} onEdit={startEdit} editingId={editingId} />
+              <TripsTable trips={trips} onDelete={deleteTrip} onEdit={startEdit} editingId={editingId} scale={scale} />
             </section>
 
             {hasTrips && (
@@ -459,7 +475,7 @@ export default function App() {
                 <p className="mb-5 text-sm text-[var(--text-dim)]">
                   Which destinations stretched your cultural range the most —
                   trips are pooled by country, and each figure is that
-                  destination's actual contribution to your KRI, so the column
+                  destination’s actual contribution to your KRI, so the column
                   adds up to your score.
                 </p>
                 <ImpactChart trips={trips} />
@@ -507,11 +523,11 @@ export default function App() {
             <span className="mono font-bold" style={{ color: "var(--color-teal)" }}>CD</span>{" "}
             is how <em>culturally</em> far the place is from home — not kilometers, but
             differences in things like how people handle rules, family, and risk.
-            0 means &ldquo;basically home,&rdquo; 100 means &ldquo;about as different as Earth gets.&rdquo;
+            0 means “basically home,” 100 means “about as different as Earth gets.”
           </p>
           <p>
             The <span className="mono font-bold" style={{ color: "var(--color-brass)" }}>log</span>{" "}
-            bit is why 100 days isn&rsquo;t 100× one day. Your first days abroad teach
+            bit is why 100 days isn’t 100× one day. Your first days abroad teach
             you the most; after a while it levels off. All your days in a country
             are pooled first, so ten quick hops count the same as one long stay —
             no gaming it by splitting trips.
@@ -531,8 +547,8 @@ export default function App() {
           <span className="mono">i</span>-th biggest) and each counts a little less than the one above it —
           the top country in full, the next about ×0.7, then ×0.58, and so on. Going deep or reaching
           genuinely new cultures keeps its full weight, while collecting quick stamps in ever more
-          countries gives less and less. The result is one number for how far you&rsquo;ve wandered across
-          the world&rsquo;s cultural map.
+          countries gives less and less. The result is one number for how far you’ve wandered across
+          the world’s cultural map.
         </p>
 
         <div className="mt-8 max-w-3xl border-t pt-8">
@@ -565,8 +581,8 @@ export default function App() {
             </a>
             ), each scored 0–100.{" "}
             <Formula display={false} tex={String.raw`h_i`} /> and{" "}
-            <Formula display={false} tex={String.raw`c_i`} /> are your home&rsquo;s
-            and the destination&rsquo;s scores on dimension{" "}
+            <Formula display={false} tex={String.raw`c_i`} /> are your home’s
+            and the destination’s scores on dimension{" "}
             <Formula display={false} tex={String.raw`i`} />; the numerator is the
             straight-line ({" "}
             <a
@@ -585,6 +601,20 @@ export default function App() {
             100.
           </p>
           <p className="mt-4 text-sm leading-relaxed text-[var(--text-dim)]">
+            The <span className="text-[var(--text)]">near / mid / far</span>{" "}
+            colors on the globe and in your log read that number{" "}
+            <em>against your own home</em>, not against a fixed cutoff. Because
+            CD is scaled to the most different pair on Earth, a home that sits
+            off on its own — {" "}
+            <span className="text-[var(--text)]">Sweden</span> is the extreme
+            case — puts nearly the whole world past any absolute “far” line, and
+            everything but the neighbours ends up one color. So the three bands
+            are cut from the spread of distances you actually have available:
+            near is the closest slice of the world <em>as seen from home</em>,
+            far the genuinely distant end. The number itself never moves — only
+            where the colors change.
+          </p>
+          <p className="mt-4 text-sm leading-relaxed text-[var(--text-dim)]">
             One thing to keep in mind: everything is measured{" "}
             <em>from where you call home</em>. The very same trips read as bigger
             from a culturally out-of-the-way home and smaller from a central one —
@@ -594,7 +624,7 @@ export default function App() {
             <span className="text-[var(--text)]">Sweden</span>, which happens to sit
             unusually far from most other cultures). Head-to-head{" "}
             <span className="text-[var(--text)]">Compare</span> sidesteps this by
-            scoring both logs from the same neutral centre instead.
+            scoring both logs from the same neutral center instead.
           </p>
         </div>
       </footer>

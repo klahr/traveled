@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { fetchCountries } from "../api";
 import { compareUrl, extractShareToken, loadShared } from "../lib/account";
 import { rebaseTrips, totalKRI } from "../lib/kri";
+import { type CdScale, cdScale } from "../lib/cdColor";
 import { DEFAULT_HOME, applyTheme, readTheme } from "../lib/storage";
 import type { Trip } from "../types";
 import ScoreArc from "./ScoreArc";
@@ -19,6 +20,11 @@ export default function SharedView({ token }: { token: string }) {
   const [trips, setTrips] = useState<Trip[]>([]);
   const [home, setHome] = useState(DEFAULT_HOME);
   const [homeName, setHomeName] = useState("");
+  // near/mid/far as measured from the shared log's home — the viewer reads the
+  // owner's colors, not their own. Undefined until the country list lands (and
+  // on the fallback path below, where there is no distribution to derive from),
+  // which leaves the absolute breakpoints in force.
+  const [scale, setScale] = useState<CdScale | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [otherLink, setOtherLink] = useState("");
@@ -51,6 +57,7 @@ export default function SharedView({ token }: { token: string }) {
           .then((d) => {
             if (cancelled) return;
             setHomeName(d.homeName);
+            setScale(cdScale(d.countries.map((c) => c.cd), d.homeName));
             const cdByCode = new Map(
               d.countries.map((c) => [c.code, { cd: c.cd, country: c.country }]),
             );
@@ -84,7 +91,7 @@ export default function SharedView({ token }: { token: string }) {
     return (
       <div className="mx-auto grid min-h-[60vh] max-w-6xl place-items-center px-4 text-center">
         <div>
-          <p className="heading mb-2 text-xl text-[var(--heading)]">Can&rsquo;t open this link</p>
+          <p className="heading mb-2 text-xl text-[var(--heading)]">Can’t open this link</p>
           <p className="mb-6 text-sm text-[var(--text-dim)]">{error}</p>
           <ChartYourOwnLink href={ownPath} />
         </div>
@@ -111,7 +118,7 @@ export default function SharedView({ token }: { token: string }) {
           </h1>
           <p className="mt-2 max-w-md text-sm text-[var(--text-dim)]">
             A cultural-distance travel log shared from{" "}
-            <span className="text-[var(--text)]">{homeName || home}</span>. You&rsquo;re
+            <span className="text-[var(--text)]">{homeName || home}</span>. You’re
             viewing it read-only.
           </p>
         </div>
@@ -141,7 +148,7 @@ export default function SharedView({ token }: { token: string }) {
             <span className="eyebrow">colored by cultural distance</span>
           </div>
           <Suspense fallback={<GlobeFallback />}>
-            <CultureGlobe trips={trips} home={home} homeName={homeName || home} theme={theme} />
+            <CultureGlobe trips={trips} home={home} homeName={homeName || home} theme={theme} scale={scale} />
           </Suspense>
         </section>
 
@@ -153,7 +160,7 @@ export default function SharedView({ token }: { token: string }) {
                 {trips.length} {trips.length === 1 ? "entry" : "entries"}
               </span>
             </div>
-            <TripsTable trips={trips} readOnly />
+            <TripsTable trips={trips} readOnly scale={scale} />
           </section>
 
           {trips.length > 0 && (

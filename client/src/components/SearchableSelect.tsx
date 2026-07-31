@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Country } from "../types";
-import { cdTier } from "../lib/cdColor";
+import { type CdScale, cdCloserThan, cdTier } from "../lib/cdColor";
 
 interface Props {
   countries: Country[];
@@ -9,6 +9,9 @@ interface Props {
   placeholder: string;
   // When true, each option shows its CD readout (used in the trip form).
   showCD?: boolean;
+  // The home's distance scale, for coloring and ranking those readouts. Only
+  // meaningful alongside showCD.
+  scale?: CdScale;
   id?: string;
 }
 
@@ -57,6 +60,7 @@ export default function SearchableSelect({
   onChange,
   placeholder,
   showCD = false,
+  scale,
   id,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -196,7 +200,7 @@ export default function SearchableSelect({
                   <span className="mono text-xs text-[var(--text-dim)]">{c.code}</span>
                   <span className="truncate">{c.country}</span>
                 </span>
-                {showCD && <CDReadout cd={c.cd} />}
+                {showCD && <CDReadout cd={c.cd} scale={scale} />}
               </li>
             ))}
           </ul>
@@ -208,16 +212,36 @@ export default function SearchableSelect({
 
 // Small colored readout for a CD value (0..100): teal → brass → coral as
 // distance grows. Tiered by the shared cdTier so the badge color always matches
-// the globe's for the same country.
-export function CDReadout({ cd }: { cd: number }) {
+// the globe's for the same country — which means it needs the same home-relative
+// scale the globe is using (see cdScale). Without it, the absolute breakpoints
+// apply and the tooltip drops to the bare number.
+export function CDReadout({ cd, scale }: { cd: number; scale?: CdScale }) {
   const color = {
     near: "var(--color-teal)",
     mid: "var(--color-brass)",
     far: "var(--color-coral)",
-  }[cdTier(cd)];
+  }[cdTier(cd, scale)];
   return (
-    <span className="mono shrink-0 text-xs" style={{ color }}>
+    <span className="mono shrink-0 text-xs" style={{ color }} title={cdTitle(cd, scale)}>
       {Math.round(cd)}
     </span>
   );
+}
+
+// The badge's tooltip. The number alone is the thing that surprises people —
+// Spain reads 59 from Sweden, which sounds remote until you know it beats 88% of
+// the world from there. CD is normalized against the most dissimilar pair on
+// Earth, so an out-of-the-way home inflates every distance its owner ever sees;
+// the rank is what makes the absolute number legible without changing it.
+function cdTitle(cd: number, scale?: CdScale): string {
+  const n = Math.round(cd);
+  const share = scale ? cdCloserThan(cd, scale) : null;
+  if (share === null) return `CD ${n}`;
+
+  const from = scale?.homeName ? `, from ${scale.homeName}` : "";
+  const pct = Math.round(share * 100);
+  // At the very top of the scale "closer than 0% of the world" is a silly way to
+  // say "nowhere is farther".
+  if (pct === 0) return `CD ${n} — nowhere is farther${from}`;
+  return `CD ${n} — closer than ${pct}% of the world${from}`;
 }

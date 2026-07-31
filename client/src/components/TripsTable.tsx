@@ -2,6 +2,7 @@ import { memo, useId, useState } from "react";
 import type { Trip } from "../types";
 import { tripScore } from "../lib/kri";
 import { CDReadout } from "./SearchableSelect";
+import type { CdScale } from "../lib/cdColor";
 import ConfirmDialog from "./ConfirmDialog";
 import { ExpandToggle } from "./ui";
 
@@ -11,9 +12,12 @@ interface Props {
   onEdit?: (id: string) => void;
   editingId?: string | null;
   readOnly?: boolean;
+  // The home's distance scale (see cdScale), so a trip's CD badge is colored the
+  // same as that country's cap on the globe and can rank itself in its tooltip.
+  scale?: CdScale;
 }
 
-function TripsTable({ trips, onDelete, onEdit, editingId, readOnly = false }: Props) {
+function TripsTable({ trips, onDelete, onEdit, editingId, readOnly = false, scale }: Props) {
   const [pending, setPending] = useState<Trip | null>(null);
   // The log starts collapsed: it's the longest, densest block on the page (one
   // row per trip, each with its own hover transition and CD badge), and the
@@ -34,8 +38,8 @@ function TripsTable({ trips, onDelete, onEdit, editingId, readOnly = false }: Pr
         </p>
         <p className="mt-1 max-w-xs text-sm text-[var(--text-dim)]">
           {readOnly
-            ? "This traveler hasn't logged any trips yet."
-            : "Add a destination above to start charting how far you've ventured from home across the world's cultural map."}
+            ? "This traveler hasn’t logged any trips yet."
+            : "Add a destination above to start charting how far you’ve ventured from home across the world’s cultural map."}
         </p>
       </div>
     );
@@ -69,7 +73,7 @@ function TripsTable({ trips, onDelete, onEdit, editingId, readOnly = false }: Pr
                   </td>
                   <td className="mono px-3 py-3 text-right text-[var(--text)]">{t.days}</td>
                   <td className="px-3 py-3 text-right">
-                    <CDReadout cd={t.cd} />
+                    <CDReadout cd={t.cd} scale={scale} />
                   </td>
                   <td className="px-3 py-3 text-center">
                     {t.regionFactor > 1 ? (
@@ -112,7 +116,7 @@ function TripsTable({ trips, onDelete, onEdit, editingId, readOnly = false }: Pr
             </tbody>
           </table>
           <p className="mt-3 text-xs text-[var(--text-dim)]">
-            KRI+ is each trip&rsquo;s standalone score — what it would be worth on its
+            KRI+ is each trip’s standalone score — what it would be worth on its
             own. Trip impact instead pools revisits per country and applies the
             breadth weighting, so its figures are smaller and add up to your KRI.
           </p>
@@ -143,7 +147,7 @@ function TripsTable({ trips, onDelete, onEdit, editingId, readOnly = false }: Pr
                 </strong>{" "}
                 trip to{" "}
                 <strong className="text-[var(--text)]">{pending.country}</strong>{" "}
-                from the log? This can&rsquo;t be undone.
+                from the log? This can’t be undone.
               </>
             ) : null
           }

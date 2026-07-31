@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef } from "react";
 import Globe, { type GlobeInstance } from "globe.gl";
 import type { Trip } from "../types";
-import { type CdTier, cdTier } from "../lib/cdColor";
+import { type CdScale, type CdTier, cdTier } from "../lib/cdColor";
 import { pointFor } from "../lib/countryPoints";
 import countriesGeo from "../assets/countries.geo.json";
 
@@ -10,6 +10,9 @@ interface Props {
   home: string;
   homeName: string;
   theme: "dark" | "light";
+  // The home's distance scale (see cdScale). Omitted — or absent while the
+  // country list is still loading — the absolute breakpoints apply.
+  scale?: CdScale;
   // When set, countries are colored by membership (both / only-A / only-B)
   // instead of by cultural distance — used by the compare view.
   compare?: { aCodes: string[]; bCodes: string[]; labelA: string; labelB: string };
@@ -80,12 +83,12 @@ const THEME = {
 } as const;
 
 // Map a 0..100 cultural distance to a teal / brass / coral color. Tiered by the
-// shared cdTier (breakpoints at 30 / 53) so a country's cap color on the globe
-// matches its badge color in the trip log exactly, rather than sitting on a
-// separate continuous gradient that pivoted at 50.
+// shared cdTier, against the same home-relative bands the trip log's badges use,
+// so a country's cap color on the globe matches its badge color exactly rather
+// than sitting on a separate continuous gradient that pivoted at 50.
 const TIER_RGB: Record<CdTier, number[]> = { near: TEAL, mid: BRASS, far: CORAL };
-function cdColor(cd: number, alpha = 1): string {
-  return rgba(TIER_RGB[cdTier(cd)], alpha);
+function cdColor(cd: number, scale: CdScale | undefined, alpha = 1): string {
+  return rgba(TIER_RGB[cdTier(cd, scale)], alpha);
 }
 
 // Approximate a country's center from its geometry's bounding box, so we can
@@ -112,7 +115,7 @@ function geoCenter(geometry: { coordinates?: unknown }): { lat: number; lng: num
   return found ? { lng: (minX + maxX) / 2, lat: (minY + maxY) / 2 } : null;
 }
 
-function CultureGlobe({ trips, home, homeName, theme, compare }: Props) {
+function CultureGlobe({ trips, home, homeName, theme, scale, compare }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const globeRef = useRef<GlobeInstance | null>(null);
 
@@ -281,13 +284,13 @@ function CultureGlobe({ trips, home, homeName, theme, compare }: Props) {
         const iso = isoOf(f);
         if (iso === home) return pal.homeCap;
         const v = byIso.get(iso);
-        return v ? cdColor(v.cd, 0.92) : pal.unvisitedCap;
+        return v ? cdColor(v.cd, scale,0.92) : pal.unvisitedCap;
       })
       .polygonStrokeColor((f: object) => {
         const iso = isoOf(f);
         if (iso === home) return pal.homeCap;
         const v = byIso.get(iso);
-        return v ? cdColor(v.cd, 1) : pal.unvisitedStroke;
+        return v ? cdColor(v.cd, scale,1) : pal.unvisitedStroke;
       })
       .polygonAltitude((f: object) => {
         const iso = isoOf(f);
@@ -311,7 +314,7 @@ function CultureGlobe({ trips, home, homeName, theme, compare }: Props) {
         (code) => {
           if (code === home) return pal.homeCap;
           const v = byIso.get(code);
-          return v ? cdColor(v.cd, 0.95) : null;
+          return v ? cdColor(v.cd, scale,0.95) : null;
         },
         (code) => {
           if (code === home) return box(`<strong>${homeName}</strong> · home`);
@@ -325,7 +328,7 @@ function CultureGlobe({ trips, home, homeName, theme, compare }: Props) {
     function tripLabel(v: { cd: number; days: number; trips: number; country: string }): string {
       return `<strong>${v.country}</strong> · CD ${Math.round(v.cd)} · ${v.days}d · ${v.trips} trip${v.trips > 1 ? "s" : ""}`;
     }
-  }, [trips, home, homeName, theme, compare]);
+  }, [trips, home, homeName, theme, scale, compare]);
 
   // Swing the camera to the home country when it changes.
   useEffect(() => {
@@ -343,7 +346,7 @@ function CultureGlobe({ trips, home, homeName, theme, compare }: Props) {
     <div
       ref={containerRef}
       role="img"
-      aria-label="Interactive globe highlighting the countries you've visited, colored by cultural distance from home. The same data is listed in the travel log table above."
+      aria-label="Interactive globe highlighting the countries you’ve visited, colored by cultural distance from home. The same data is listed in the travel log table above."
       style={{ height: HEIGHT, cursor: "grab" }}
     />
   );

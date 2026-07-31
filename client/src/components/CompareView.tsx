@@ -101,7 +101,7 @@ export default function CompareView({ tokens }: { tokens: string[] }) {
 
         setSides([build(raws[0], nameFor(raws[0], 0)), build(raws[1], nameFor(raws[1], 1))]);
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Couldn't load the logs.");
+        if (!cancelled) setError(e instanceof Error ? e.message : "Couldn’t load the logs.");
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -153,7 +153,7 @@ export default function CompareView({ tokens }: { tokens: string[] }) {
     return (
       <div className="mx-auto grid min-h-[60vh] max-w-6xl place-items-center px-4 text-center">
         <div>
-          <p className="heading mb-2 text-xl text-[var(--heading)]">Can&rsquo;t compare these logs</p>
+          <p className="heading mb-2 text-xl text-[var(--heading)]">Can’t compare these logs</p>
           <p className="mb-6 text-sm text-[var(--text-dim)]">{error ?? "One of the links is invalid."}</p>
           <ChartYourOwnLink href={ownPath} />
         </div>
@@ -182,7 +182,7 @@ export default function CompareView({ tokens }: { tokens: string[] }) {
             Cultural distance is measured from{" "}
             <span className="text-[var(--text)]">{homeName}</span> — a neutral
             midpoint of all cultures — for both, so the scores are directly
-            comparable no matter where either traveller is from.
+            comparable no matter where either traveler is from.
           </p>
         </div>
         <ChartYourOwnLink href={ownPath} className="mt-2 shrink-0" />
@@ -216,7 +216,7 @@ export default function CompareView({ tokens }: { tokens: string[] }) {
       {/* Overlay globe */}
       <section className="panel rise mb-6 overflow-hidden p-6">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="heading text-lg font-semibold text-[var(--heading)]">Where you&rsquo;ve overlapped</h2>
+          <h2 className="heading text-lg font-semibold text-[var(--heading)]">Where you’ve overlapped</h2>
           <div className="flex items-center gap-3 text-xs text-[var(--text-dim)]">
             <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: "var(--color-brass)" }} /> both</span>
             <span className="flex items-center gap-1.5"><span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: "var(--color-teal)" }} /> {a.label}</span>

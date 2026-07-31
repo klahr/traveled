@@ -94,7 +94,7 @@ export default function AccountPanel({
       setError(null);
       setTimeout(() => setCopied(null), 1500);
     } else {
-      setError("Couldn't copy automatically — long-press to select and copy it.");
+      setError("Couldn’t copy automatically — long-press to select and copy it.");
     }
   }
 
@@ -125,7 +125,7 @@ export default function AccountPanel({
             <p className="mb-2 text-xs text-[var(--text-dim)]">
               Your recovery code — the <strong className="text-[var(--text)]">only</strong> way
               to reach this progress on another device. Store it somewhere safe;
-              it can&rsquo;t be recovered.
+              it can’t be recovered.
             </p>
             <div className="mono select-all break-all text-sm text-[var(--heading)]">
               {formatCode(code)}
@@ -183,7 +183,7 @@ export default function AccountPanel({
           )}
           <p className="mt-2 text-xs text-[var(--text-dim)]">
             Anyone with the link can view your travel log (read-only). They
-            can&rsquo;t edit it or see your recovery code.
+            can’t edit it or see your recovery code.
           </p>
         </div>
 
@@ -233,7 +233,7 @@ export default function AccountPanel({
           message={
             <>
               This removes the recovery code from this device. Your trips stay
-              here, and remain saved under the code — so make sure you&rsquo;ve
+              here, and remain saved under the code — so make sure you’ve
               saved it if you want to sync again later.
             </>
           }

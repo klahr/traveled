@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
 import type { Country, Trip } from "../types";
 import { clampDays, MAX_DAYS, REGION_LEVELS } from "../lib/kri";
+import type { CdScale } from "../lib/cdColor";
 import SearchableSelect from "./SearchableSelect";
 
 interface Props {
   countries: Country[];
+  // Passed straight through to the destination picker's CD readouts, so they
+  // color and rank against the same home the rest of the dashboard uses.
+  scale?: CdScale;
   onAdd: (code: string, days: number, regionFactor: number) => void;
   // When set, the form edits this trip instead of logging a new one.
   editing?: Trip | null;
@@ -17,7 +21,7 @@ const DEFAULT_DAYS = 7;
 // Form for logging a single trip: where, how long, and how widely you roamed
 // (a graded region factor from 1.0 to 1.3 — see REGION_LEVELS). When `editing`
 // is provided it doubles as an edit form, pre-filled with that trip's values.
-export default function TripForm({ countries, onAdd, editing, onUpdate, onCancelEdit }: Props) {
+export default function TripForm({ countries, scale, onAdd, editing, onUpdate, onCancelEdit }: Props) {
   const [code, setCode] = useState<string | null>(null);
   const [days, setDays] = useState(DEFAULT_DAYS);
   const [regionFactor, setRegionFactor] = useState(1.0);
@@ -78,6 +82,7 @@ export default function TripForm({ countries, onAdd, editing, onUpdate, onCancel
           }}
           placeholder="Where did you go?"
           showCD
+          scale={scale}
         />
       </div>
 
